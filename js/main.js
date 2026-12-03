@@ -8,6 +8,17 @@ import { loadSettings, saveSettings, putCard, deleteCard, newId } from './store.
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
 const $ = (id) => document.getElementById(id);
+
+// 배포 직후에는 브라우저에 남아 있던 예전 index.html 과 새 스크립트가 섞일 수 있다.
+// 그러면 화면 요소가 없어 아무것도 동작하지 않으므로, 한 번만 새로 받아 온다.
+if (!$('grid') || !$('ar')) {
+  const url = new URL(location.href);
+  if (!url.searchParams.has('fresh')) {
+    url.searchParams.set('fresh', Date.now());
+    location.replace(url);
+  }
+  throw new Error('예전 화면이 캐시에 남아 있습니다. 새로 고침해 주세요.');
+}
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -38,14 +49,80 @@ function toast(text, ms = 2800) {
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-function openSheet(id) { $(id).hidden = false; }
-function closeSheets() {
-  if (busy) return;
-  document.querySelectorAll('.sheet-wrap').forEach((s) => { s.hidden = true; });
+// 터치로 쓰는 기기(폰·태블릿)인지. 마우스로 쓰는 PC와 동작을 달리할 때 사용
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+// ── 화면 겹(시트 · AR · 촬영 결과)과 뒤로가기 ──
+// 겹을 열 때마다 방문 기록을 하나 쌓아 둔다. 그러면 폰의 뒤로가기(제스처)가
+// 사이트를 떠나는 대신 맨 위 겹만 닫는다. 닫기 버튼도 같은 길(back)을 탄다.
+const layers = [];
+let busy = false;                                  // 컴파일·저장 중에는 닫지 못하게
+// 기록에는 "이 지점에서 열려 있던 겹의 수"를 남긴다. 새로고침 전에 남은 기록과 섞이지 않게 이번 실행의 표식(run)도 함께
+const run = Date.now();
+const mark = () => ({ run, layer: layers.length });
+history.replaceState(mark(), '');
+function pushLayer(close) {
+  layers.push(close);
+  history.pushState(mark(), '');
 }
-let busy = false;                                  // 컴파일·저장 중에는 시트를 닫지 못하게
-document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
-addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
+function swapLayer(close) { layers.splice(-1, 1, close); }   // 맨 위 겹을 다른 화면으로 바꿔치기
+function back() { if (layers.length && !busy) history.back(); }
+addEventListener('popstate', (e) => {
+  const depth = e.state?.run === run ? e.state.layer : 0;   // 돌아간 지점에 열려 있어야 할 겹의 수
+  if (depth >= layers.length) return;
+  if (busy) { history.pushState(mark(), ''); return; }
+  while (layers.length > depth) layers.pop()();
+});
+
+function openSheet(id, replace = false) {
+  const wrap = $(id);
+  wrap.hidden = false;
+  wrap.querySelector('.sheet').scrollTop = 0;
+  const close = () => { wrap.hidden = true; };
+  if (replace) swapLayer(close);
+  else pushLayer(close);
+}
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', back));
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') back();
+  // PC: AR 화면에서 스페이스바로 촬영
+  if (e.key === ' ' && session && $('result').hidden && e.target === document.body) { e.preventDefault(); shutter.click(); }
+});
+
+// 시트 위쪽 손잡이를 아래로 끌어내려 닫기 (폰)
+document.querySelectorAll('.sheet').forEach((sheet) => {
+  const grab = sheet.querySelector('.grab');
+  let startY = null;
+  let dy = 0;
+  let t0 = 0;
+  grab.addEventListener('pointerdown', (e) => {
+    if (busy) return;
+    startY = e.clientY;
+    dy = 0;
+    t0 = e.timeStamp;
+    grab.setPointerCapture(e.pointerId);
+    sheet.style.transition = 'none';
+  });
+  grab.addEventListener('pointermove', (e) => {
+    if (startY === null) return;
+    dy = Math.max(0, e.clientY - startY);
+    sheet.style.transform = `translateY(${dy}px)`;
+  });
+  const end = (e) => {
+    if (startY === null) return;
+    const fast = dy / Math.max(1, e.timeStamp - t0) > 0.6;      // 빠르게 튕긴 경우
+    startY = null;
+    sheet.style.transition = '';
+    sheet.style.transform = '';
+    if (dy > 90 || (fast && dy > 24)) back();
+  };
+  grab.addEventListener('pointerup', end);
+  grab.addEventListener('pointercancel', end);
+});
+
+// 확대 차단 보강: 브라우저가 "확대 금지" 설정을 무시하는 경우(삼성 인터넷, iOS Safari)
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 function segment(root, options, current, onPick) {
   root.replaceChildren(...Object.entries(options).map(([id, o]) => {
@@ -133,11 +210,32 @@ function openDetail(card) {
   openSheet('sheet-card');
 }
 
-$('detail-edit').addEventListener('click', () => { closeSheets(); openEditor(detailCard.record); });
+// 폰에서는 같은 화면에 카드를 띄워 봐야 비출 수 없으므로 "보내기"(다른 기기·프린터로 공유),
+// PC에서는 새 탭에 크게 띄우기
+const canSendCard = isTouch && !!navigator.share;
+$('detail-open').textContent = canSendCard ? '카드 이미지 보내기' : '카드 이미지 열기';
+$('detail-open').addEventListener('click', async (e) => {
+  if (!canSendCard) return;
+  e.preventDefault();
+  const card = detailCard;
+  try {
+    if (card.record) {
+      const file = new File([card.record.thumb], `${card.name}.jpg`, { type: 'image/jpeg' });
+      if (!navigator.canShare?.({ files: [file] })) throw new Error('파일 공유 불가');
+      await navigator.share({ files: [file], title: card.name });
+    } else {
+      await navigator.share({ title: card.name, url: new URL(card.image, location.href).href });
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') window.open(card.image, '_blank', 'noopener');
+  }
+});
+
+$('detail-edit').addEventListener('click', () => { $('sheet-card').hidden = true; openEditor(detailCard.record, true); });
 $('detail-delete').addEventListener('click', async () => {
   if (!confirm(`'${detailCard.name}' 카드를 삭제할까요? 되돌릴 수 없어요.`)) return;
   await deleteCard(detailCard.id);
-  closeSheets();
+  back();
   await refresh();
   toast('카드를 삭제했어요');
 });
@@ -179,7 +277,7 @@ $('ed-size').addEventListener('input', paintOptions);
 
 const pickerDefaults = { 'ed-target-prev': $('ed-target-prev').innerHTML, 'ed-content-prev': $('ed-content-prev').innerHTML };
 
-function openEditor(record) {
+function openEditor(record, replace = false) {
   ed.urls.forEach((u) => URL.revokeObjectURL(u));
   Object.assign(ed, { record, targetFile: null, contentFile: null, type: record?.content.type ?? null, urls: [] });
   $('ed-title').textContent = record ? '카드 수정' : '카드 추가';
@@ -201,7 +299,7 @@ function openEditor(record) {
   $('ed-progress').hidden = true;
   $('ed-save').disabled = false;
   paintOptions();
-  openSheet('sheet-editor');
+  openSheet('sheet-editor', replace);
 }
 
 $('ed-target').addEventListener('change', (e) => {
@@ -263,7 +361,7 @@ $('ed-save').addEventListener('click', async () => {
       },
     });
     busy = false;
-    closeSheets();
+    back();
     await refresh();
     toast(rating ? `저장했어요 · ${rating.text}` : '저장했어요', rating?.level === 'good' ? 2800 : 4500);
   } catch (e) {
@@ -313,12 +411,20 @@ async function startAR() {
 
   document.body.classList.add('in-ar');
   arView.hidden = false;
-  $('ar-loading').hidden = false;
   $('last-shot').hidden = true;
-  setTarget(null);
   setMode('photo');
-  history.pushState({ ar: true }, '');           // 폰의 뒤로가기 버튼으로 AR을 닫을 수 있게
+  pushLayer(exitAR);
+  enterImmersive();
+  await launchSession();
+  if (session) navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
+}
 
+// 세션 띄우기 (처음 시작 + 카메라 방향이 바뀌어 다시 띄울 때 공용)
+let launching = false;
+async function launchSession() {
+  launching = true;
+  $('ar-loading').hidden = false;
+  setTarget(null);
   try {
     const { startSession } = await arModule;
     const started = await startSession({
@@ -328,16 +434,34 @@ async function startAR() {
       camera: cameraFor(settings.camera),
       onTarget: setTarget,
       onStage: (text) => { $('ar-loading-text').textContent = text; },
+      onCameraChange: relaunchSession,
     });
     if (arView.hidden) { started.stop(); return; }   // 준비되는 동안 사용자가 닫은 경우
     session = started;
     $('ar-loading').hidden = true;
-    navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
   } catch (e) {
     console.error(e);
-    if (!arView.hidden) history.back();
+    leaveAR();
     toast(e?.message || 'AR을 시작하지 못했습니다.', 4500);
+  } finally {
+    launching = false;
   }
+}
+
+// 화면이 가로↔세로로 돌아가면 카메라 영상의 가로세로가 바뀐다. MindAR는 시작할 때의 크기로
+// 고정되어 있어 그대로 두면 인식이 틀어지므로, 새 크기로 세션을 다시 띄운다.
+async function relaunchSession() {
+  if (launching || !session) return;
+  if (recording) await stopRecording(false);       // 그때까지 찍힌 분량은 살림
+  session.stop();
+  session = null;
+  await launchSession();
+}
+
+// AR 겹과 그 위에 열린 겹(촬영 결과)을 한꺼번에 닫음
+function leaveAR() {
+  const i = layers.indexOf(exitAR);
+  if (i >= 0) history.go(i - layers.length);
 }
 
 function exitAR() {
@@ -347,14 +471,32 @@ function exitAR() {
   session = null;
   wakeLock?.release().catch(() => {});
   wakeLock = null;
+  leaveImmersive();
   arView.hidden = true;
-  $('result').hidden = true;
   document.body.classList.remove('in-ar');
 }
 
+// 폰·태블릿: AR 동안 전체 화면 + 화면 회전 고정.
+// 카드를 내려다보며 폰을 눕히면 화면이 가로·세로로 계속 뒤집혀서 카메라 영상이 커졌다 작아졌다 하기 때문.
+// (회전 고정은 전체 화면에서만 허용됨. 지원하지 않는 브라우저에서는 그냥 넘어감)
+let immersive = false;
+async function enterImmersive() {
+  if (!isTouch || matchMedia('(display-mode: standalone)').matches) return;
+  try {
+    await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    immersive = !!document.fullscreenElement;
+    await screen.orientation?.lock?.(screen.orientation.type.startsWith('landscape') ? 'landscape' : 'portrait');
+  } catch { /* 전체 화면·회전 고정을 못 해도 AR은 그대로 동작 */ }
+}
+function leaveImmersive() {
+  try { screen.orientation?.unlock?.(); } catch { /* 지원 안 함 */ }
+  if (immersive && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  immersive = false;
+}
+
 $('start').addEventListener('click', startAR);
-$('ar-close').addEventListener('click', () => history.back());
-addEventListener('popstate', exitAR);
+$('start-wide').addEventListener('click', startAR);
+$('ar-close').addEventListener('click', leaveAR);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (recording) stopRecording(false);            // 앱 전환 시 그때까지 찍힌 분량은 살림
@@ -382,10 +524,16 @@ shutter.addEventListener('click', () => {
 
 async function takePhoto() {
   shutter.disabled = true;
+  const current = session;
   try {
-    const blob = await captureFrame(session.container, session.renderNow);
+    // 화면은 누른 순간 바로 찍히고(동기), 파일로 만드는 데만 시간이 걸린다.
+    // 그래서 반응(번쩍임·진동)은 기다리지 않고 먼저 준다.
+    const pending = captureFrame(session.container, session.renderNow);
+    navigator.vibrate?.(12);                       // 소리 대신 짧은 진동 (안드로이드)
     $('flash').classList.add('on');
     requestAnimationFrame(() => requestAnimationFrame(() => $('flash').classList.remove('on')));
+    const blob = await pending;
+    if (session !== current) return;               // 저장되는 사이 AR을 닫았거나 다시 띄운 경우
     showResult(blob, 'image', fileName('jpg'));
   } catch (e) {
     console.error(e);
@@ -405,6 +553,7 @@ function beginRecording() {
     return;
   }
   session.setAfterRender(rec.draw);
+  navigator.vibrate?.(12);
   const started = performance.now();
   const label = $('rec-time').lastElementChild;
   const tick = () => {
@@ -430,6 +579,7 @@ async function stopRecording(discard) {
   shutter.classList.remove('recording');
   shutter.setAttribute('aria-label', '녹화');
   arView.classList.remove('recording');
+  navigator.vibrate?.([10, 60, 10]);
   try {
     const { blob, ext } = await rec.stop();
     if (!discard) showResult(blob, 'video', fileName(ext));
@@ -465,7 +615,7 @@ function showResult(blob, kind, name) {
   $('result-hint').textContent = kind === 'image'
     ? (shareable ? '공유 → 이미지 저장을 누르면 사진첩에 들어가요' : '사진을 길게 눌러도 저장할 수 있어요')
     : (shareable ? '공유 → 비디오 저장을 누르면 사진첩에 들어가요' : '');
-  $('result').hidden = false;
+  openResult();
 
   // AR 화면의 "방금 찍은 것" 썸네일
   const last = $('last-shot');
@@ -485,14 +635,18 @@ function showResult(blob, kind, name) {
   }
 }
 
-function closeResult() {
-  $('result-video').pause();
-  $('result').hidden = true;
+function openResult() {
+  if (!$('result').hidden) return;
+  $('result').hidden = false;
+  pushLayer(() => {
+    $('result-video').pause();
+    $('result').hidden = true;
+  });
 }
-$('result-close').addEventListener('click', closeResult);
+$('result-close').addEventListener('click', back);
 $('last-shot').addEventListener('click', () => {
   if (!resultUrl) return;
-  $('result').hidden = false;
+  openResult();
   if (!$('result-video').hidden) $('result-video').play().catch(() => {});
 });
 $('result-share').addEventListener('click', async () => {
@@ -502,6 +656,30 @@ $('result-share').addEventListener('click', async () => {
     if (e.name !== 'AbortError') console.warn(e);
   }
 });
+
+// ───────── PC: 폰으로 이어서 열기 (QR) ─────────
+// 마우스로 쓰는 넓은 화면에서만. QR은 브라우저 안에서 그리고, 주소를 밖으로 보내지 않음
+async function showHandoff() {
+  if (isTouch) return;
+  const panel = $('handoff');
+  panel.hidden = false;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (location.protocol !== 'https:' || local) {
+    $('handoff-text').textContent = '폰 카메라는 HTTPS 주소에서만 켜져요. 배포한 주소(GitHub Pages 등)로 열면 여기에 폰으로 여는 QR이 표시됩니다.';
+    return;
+  }
+  try {
+    const { default: qrcode } = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
+    const qr = qrcode(0, 'M');
+    qr.addData(location.origin + location.pathname);
+    qr.make();
+    $('handoff-qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  } catch (e) {
+    console.warn('QR을 만들지 못했습니다:', e);
+    $('handoff-text').textContent = '폰 브라우저에서 이 주소를 그대로 열어 주세요. 카드는 이 화면에 띄워 두고 폰으로 비추면 됩니다.';
+  }
+}
+showHandoff();
 
 // ───────── 시작 ─────────
 refresh();

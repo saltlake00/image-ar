@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { BUILTIN } from './config.js';
-import { setCameraTuning, applyFov } from './camera.js';
+import { setCameraTuning, applyFov, lastCameraError } from './camera.js';
 import { createContent } from './content.js';
 import { mergeMinds } from './compile.js';
 
@@ -46,8 +46,12 @@ async function prepareTargets(entries) {
  * @param {object} opt.camera     config.js cameraFor() 결과
  * @param {(card: object|null) => void} opt.onTarget   인식된 카드가 바뀔 때 (없으면 null)
  * @param {(text: string) => void} opt.onStage         준비 단계 안내 문구
+ * @param {() => void} opt.onCameraChange              카메라 영상 크기가 바뀜(화면 회전) → 세션을 다시 띄워야 함
  */
-export async function startSession({ container, entries, tracking, camera, onTarget = () => {}, onStage = () => {} }) {
+export async function startSession({
+  container, entries, tracking, camera,
+  onTarget = () => {}, onStage = () => {}, onCameraChange = () => {},
+}) {
   // 1) 콘텐츠를 먼저 만들고 prime() — 사용자 터치 직후여야 소리 있는 영상 재생이 허용됨
   const states = entries.map((e) => ({
     card: e.card,
@@ -129,10 +133,8 @@ export async function startSession({ container, entries, tracking, camera, onTar
     try {
       await startGuarded(mindar);
     } catch (e) {
-      console.error(e);
-      throw new Error(window.isSecureContext
-        ? '카메라를 시작하지 못했습니다. 카메라 권한을 허용했는지 확인해 주세요.'
-        : 'HTTPS 주소가 아니라서 카메라를 켤 수 없습니다.');
+      console.error(e, lastCameraError());
+      throw new Error(startErrorMessage(e));
     }
 
     // MindAR 좌표의 1 = .mind 에 저장된 이미지의 가로폭. 90° 돌아간 타깃이면
@@ -141,6 +143,13 @@ export async function startSession({ container, entries, tracking, camera, onTar
     states.forEach((st, i) => {
       const d = dims?.at(targetsInfo.targets.at(i));
       if (d && Math.abs(st.card.rotation) % 180 === 90) st.holder.scale.setScalar(d.at(1) / d.at(0));
+    });
+
+    // 화면이 돌아가면 카메라 영상의 가로세로가 바뀐다. MindAR는 시작할 때 크기로 고정되므로 알려서 다시 띄우게 함
+    const video = mindar.video;
+    const size = `${video.videoWidth}x${video.videoHeight}`;
+    video.addEventListener('resize', () => {
+      if (video.videoWidth && `${video.videoWidth}x${video.videoHeight}` !== size) onCameraChange();
     });
 
     // 3) 렌더 루프
@@ -211,9 +220,26 @@ function startGuarded(mindar, timeoutMs = 40000) {
       removeEventListener('unhandledrejection', onRejection);
       fn(value);
     };
-    const onRejection = (e) => done(reject, e.reason);
+    // MindAR 안에서 난 오류만 실패로 본다 (무관한 오류 때문에 멀쩡한 시작을 끊지 않도록)
+    const onRejection = (e) => {
+      if (/mind-ar|controller-/.test(String(e.reason?.stack ?? ''))) done(reject, e.reason);
+    };
     const timer = setTimeout(() => done(reject, new Error('AR 시작 시간 초과')), timeoutMs);
     addEventListener('unhandledrejection', onRejection);
     mindar.start().then(() => done(resolve), (e) => done(reject, e));
   });
+}
+
+// 시작 실패 원인을 사용자가 조치할 수 있는 말로
+function startErrorMessage(e) {
+  if (!window.isSecureContext) return 'HTTPS 주소가 아니라서 카메라를 켤 수 없습니다.';
+  if (!navigator.mediaDevices?.getUserMedia) return '이 브라우저는 카메라를 지원하지 않습니다. Chrome이나 Safari에서 열어 주세요.';
+  const name = lastCameraError()?.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return '카메라 권한이 꺼져 있어요. 주소창의 사이트 설정에서 카메라를 허용한 뒤 다시 시도해 주세요.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return '사용할 수 있는 카메라를 찾지 못했어요.';
+  if (name === 'NotReadableError' || name === 'AbortError') return '다른 앱이 카메라를 쓰고 있어요. 그 앱을 닫고 다시 시도해 주세요.';
+  if (name) return `카메라를 시작하지 못했습니다. (${name})`;
+  return `AR을 시작하지 못했습니다. (${e?.message || e?.name || '알 수 없는 오류'})`;
 }

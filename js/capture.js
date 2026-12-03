@@ -27,7 +27,8 @@ function composite(ctx, container, w, h) {
 export async function captureFrame(container, renderNow) {
   const w = container.clientWidth;
   const h = container.clientHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  // 2배까지만: 카메라 영상(보통 640×480~1280×720)보다 크게 뽑아 봐야 선명해지지 않고 저장만 느려짐
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   const out = document.createElement('canvas');
   out.width = Math.round(w * dpr);

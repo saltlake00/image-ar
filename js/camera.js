@@ -6,6 +6,10 @@
 
 let tuning = { resolution: null, focus: false };
 let hooked = false;
+let lastError = null;
+
+// MindAR 는 카메라 오류를 삼켜 버리므로, 원인을 알려 주기 위해 따로 기억해 둠
+export const lastCameraError = () => lastError;
 
 // AR을 시작할 때마다 호출. getUserMedia 는 한 번만 감싸고, 값만 바꿔 씀
 export function setCameraTuning({ resolution, focus }) {
@@ -25,7 +29,11 @@ export function setCameraTuning({ resolution, focus }) {
       if (tuning.focus) video.advanced = [...(video.advanced ?? []), { focusMode: 'continuous' }];
       constraints = { ...constraints, video };
     }
-    return original(constraints);
+    lastError = null;
+    return original(constraints).catch((e) => {
+      lastError = e;
+      throw e;
+    });
   };
 }
 
