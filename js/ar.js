@@ -1,0 +1,219 @@
+// AR 세션: 카드 목록을 받아 MindAR 를 띄우고, 끝낼 때 깨끗이 정리
+import * as THREE from 'three';
+import { MindARThree } from 'mindar-image-three';
+import { BUILTIN } from './config.js';
+import { setCameraTuning, applyFov } from './camera.js';
+import { createContent } from './content.js';
+import { mergeMinds } from './compile.js';
+
+const DEG = Math.PI / 180;
+
+/**
+ * 타깃 파일 준비. 사용자 카드가 없으면 기본 .mind 를 그대로 쓰고,
+ * 있으면 기본 .mind 뒤에 사용자 카드의 타깃을 이어 붙여 하나로 만든다.
+ * @returns {Promise<{ src: string, targets: number[], revoke(): void }>}  targets = entries 순서대로의 타깃 번호
+ */
+async function prepareTargets(entries) {
+  const user = entries.filter((e) => !e.card.builtin);
+  const hasBuiltin = entries.some((e) => e.card.builtin);
+
+  if (!user.length) {
+    return { src: BUILTIN.mind, targets: entries.map((e) => e.card.target), revoke() {} };
+  }
+
+  const buffers = [];
+  let offset = 0;
+  if (hasBuiltin) {
+    const res = await fetch(BUILTIN.mind);
+    if (!res.ok) throw new Error('기본 카드 데이터를 내려받지 못했습니다.');
+    buffers.push(await res.arrayBuffer());
+  }
+  user.forEach((e) => buffers.push(e.card.record.mind));
+  const { buffer, counts } = mergeMinds(buffers);
+  if (hasBuiltin) offset = counts.at(0);
+
+  let n = 0;
+  const targets = entries.map((e) => (e.card.builtin ? e.card.target : offset + n++));
+  const src = URL.createObjectURL(new Blob([buffer]));
+  return { src, targets, revoke: () => URL.revokeObjectURL(src) };
+}
+
+/**
+ * @param {object} opt
+ * @param {HTMLElement} opt.container
+ * @param {Array<{ card: object, contents: object[] }>} opt.entries   카드와 그 카드에 띄울 콘텐츠 설정
+ * @param {object} opt.tracking   config.js trackingFor() 결과
+ * @param {object} opt.camera     config.js cameraFor() 결과
+ * @param {(card: object|null) => void} opt.onTarget   인식된 카드가 바뀔 때 (없으면 null)
+ * @param {(text: string) => void} opt.onStage         준비 단계 안내 문구
+ */
+export async function startSession({ container, entries, tracking, camera, onTarget = () => {}, onStage = () => {} }) {
+  // 1) 콘텐츠를 먼저 만들고 prime() — 사용자 터치 직후여야 소리 있는 영상 재생이 허용됨
+  const states = entries.map((e) => ({
+    card: e.card,
+    items: e.contents.map((cfg) => createContent(cfg)),
+    justFound: false,
+    pop: 1,
+    scale: new THREE.Vector3(1, 1, 1),
+  }));
+  const contents = states.flatMap((s) => s.items);
+  contents.forEach((c) => c.prime());
+
+  let mindar = null;
+  let targetsInfo = null;
+  const cleanup = () => {
+    contents.forEach((c) => { c.onLost(); c.dispose(); });
+    if (mindar) {
+      mindar.renderer.setAnimationLoop(null);
+      try { mindar.stop(); } catch { /* 시작 전에 실패한 경우 */ }
+      mindar.video = null;                       // MindAR가 남겨 둔 resize 리스너가 더는 일하지 않게
+      mindar.renderer.dispose();
+      mindar.renderer.forceContextLoss();
+    }
+    container.replaceChildren();
+    targetsInfo?.revoke();
+  };
+
+  try {
+    onStage('카드 준비 중…');
+    targetsInfo = await prepareTargets(entries);
+
+    container.replaceChildren();
+    setCameraTuning(camera);
+    mindar = new MindARThree({
+      container,
+      imageTargetSrc: targetsInfo.src,
+      maxTrack: 1,
+      uiLoading: 'no', uiScanning: 'no', uiError: 'no',
+      filterMinCF: tracking.filterMinCF,
+      filterBeta: tracking.filterBeta,
+      warmupTolerance: tracking.warmupTolerance,
+      missTolerance: tracking.missTolerance,
+    });
+    applyFov(mindar, camera.fov);
+
+    const { renderer, scene, camera: cam } = mindar;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));   // 3배율 폰에서 과한 부하 방지
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.5));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(0.5, 1, 2);
+    scene.add(sun);
+
+    // 2) 타깃별 앵커. 콘텐츠는 MindAR 앵커에 직접 붙이지 않고, 앵커 자세를 매 프레임
+    //    부드럽게 따라가는 별도 그룹(smooth)에 붙인다 → 인식 주기와 화면 주사율 차이로 끊겨 보이지 않음
+    states.forEach((st, i) => {
+      st.anchor = mindar.addAnchor(targetsInfo.targets.at(i));
+      st.smooth = new THREE.Group();
+      st.smooth.visible = false;
+      scene.add(st.smooth);
+      // holder: 타깃 방향 보정(회전·크기)을 한 곳에서 처리
+      st.holder = new THREE.Group();
+      st.holder.rotation.z = st.card.rotation * DEG;
+      st.smooth.add(st.holder);
+      st.items.forEach((c) => st.holder.add(c.object));
+
+      st.anchor.onTargetFound = () => {
+        st.justFound = true;
+        st.items.forEach((c) => c.onFound());
+        onTarget(st.card);
+      };
+      st.anchor.onTargetLost = () => {
+        st.smooth.visible = false;
+        st.items.forEach((c) => c.onLost());
+        onTarget(null);
+      };
+    });
+
+    onStage('카메라 켜는 중…');
+    try {
+      await startGuarded(mindar);
+    } catch (e) {
+      console.error(e);
+      throw new Error(window.isSecureContext
+        ? '카메라를 시작하지 못했습니다. 카메라 권한을 허용했는지 확인해 주세요.'
+        : 'HTTPS 주소가 아니라서 카메라를 켤 수 없습니다.');
+    }
+
+    // MindAR 좌표의 1 = .mind 에 저장된 이미지의 가로폭. 90° 돌아간 타깃이면
+    // 실제 이미지 가로폭은 저장된 세로폭이므로 그 비율만큼 줄여 "가로폭 = 1" 규칙을 맞춤
+    const dims = mindar.controller?.markerDimensions;
+    states.forEach((st, i) => {
+      const d = dims?.at(targetsInfo.targets.at(i));
+      if (d && Math.abs(st.card.rotation) % 180 === 90) st.holder.scale.setScalar(d.at(1) / d.at(0));
+    });
+
+    // 3) 렌더 루프
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const follow = tracking.follow;
+    const clock = new THREE.Clock();
+    let afterRender = null;
+
+    const step = (dt) => {
+      for (const st of states) {
+        if (!st.anchor.group.visible) continue;
+        st.anchor.group.matrix.decompose(p, q, s);
+        if (st.justFound || !follow) {
+          st.smooth.position.copy(p);
+          st.smooth.quaternion.copy(q);
+          st.scale.copy(s);
+          if (st.justFound) st.pop = 0;
+          st.justFound = false;
+        } else {
+          const a = 1 - Math.exp(-follow * dt);
+          st.smooth.position.lerp(p, a);
+          st.smooth.quaternion.slerp(q, a);
+          st.scale.lerp(s, a);
+        }
+        // 인식 순간 살짝 커지며 나타남
+        st.pop = Math.min(1, st.pop + dt / 0.3);
+        st.smooth.scale.copy(st.scale).multiplyScalar(0.9 + 0.1 * easeOut(st.pop));
+        st.smooth.visible = true;
+      }
+      contents.forEach((c) => c.update(dt));
+    };
+    const renderNow = () => renderer.render(scene, cam);
+
+    renderer.setAnimationLoop(() => {
+      step(Math.min(clock.getDelta(), 0.1));
+      renderNow();
+      afterRender?.();
+    });
+
+    const session = {
+      container,
+      renderNow,
+      /** 소리가 나는 콘텐츠 영상들 (녹화 오디오용) */
+      media: contents.flatMap((c) => c.media),
+      /** 매 프레임 렌더 직후 호출될 함수 (녹화용). null 로 해제 */
+      setAfterRender(fn) { afterRender = fn; },
+      pause() { contents.forEach((c) => c.onLost()); },
+      stop: cleanup,
+    };
+    if (new URLSearchParams(location.search).has('debug')) window.__ar = { mindar, scene, camera: cam, renderer, states, THREE };
+    return session;
+  } catch (e) {
+    cleanup();
+    throw e;
+  }
+}
+
+const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+
+// MindAR 의 start() 는 안쪽에서 오류가 나면 끝나지도 실패하지도 않고 멈춰 버린다.
+// 그래서 처리되지 않은 오류와 제한 시간을 함께 지켜보다가, 그런 경우 실패로 돌려준다.
+function startGuarded(mindar, timeoutMs = 40000) {
+  return new Promise((resolve, reject) => {
+    const done = (fn, value) => {
+      clearTimeout(timer);
+      removeEventListener('unhandledrejection', onRejection);
+      fn(value);
+    };
+    const onRejection = (e) => done(reject, e.reason);
+    const timer = setTimeout(() => done(reject, new Error('AR 시작 시간 초과')), timeoutMs);
+    addEventListener('unhandledrejection', onRejection);
+    mindar.start().then(() => done(resolve), (e) => done(reject, e));
+  });
+}

@@ -4,37 +4,43 @@
 //     (타깃을 불러오기 전) resize() 가 호출되는 시점에 실제에 가까운 값으로 바꿔 넣음.
 //     MindAR 1.2.5 내부 구조에 맞춘 처리라, 버전을 올리면 다시 확인해야 함.
 
-export function applyCameraTuning(mindar, { fov, resolution, focus }) {
-  const md = navigator.mediaDevices;
-  if (md?.getUserMedia && (resolution || focus)) {
-    const original = md.getUserMedia.bind(md);
-    md.getUserMedia = (constraints) => {
-      if (constraints?.video && typeof constraints.video === 'object') {
-        const video = { ...constraints.video };
-        if (resolution) {
-          const [w, h] = resolution;
-          video.width = { ideal: w };
-          video.height = { ideal: h };
-        }
-        if (focus) video.advanced = [...(video.advanced ?? []), { focusMode: 'continuous' }];
-        constraints = { ...constraints, video };
-      }
-      return original(constraints);
-    };
-  }
+let tuning = { resolution: null, focus: false };
+let hooked = false;
 
-  if (fov && fov !== 45) {
-    const originalResize = mindar.resize.bind(mindar);
-    let patched = false;
-    mindar.resize = () => {
-      const ctrl = mindar.controller;
-      if (ctrl && !patched && ctrl._glProjectionMatrix) {
-        patched = true;
-        setControllerFov(ctrl, fov);
+// AR을 시작할 때마다 호출. getUserMedia 는 한 번만 감싸고, 값만 바꿔 씀
+export function setCameraTuning({ resolution, focus }) {
+  tuning = { resolution, focus };
+  const md = navigator.mediaDevices;
+  if (hooked || !md?.getUserMedia) return;
+  hooked = true;
+  const original = md.getUserMedia.bind(md);
+  md.getUserMedia = (constraints) => {
+    if (constraints?.video && typeof constraints.video === 'object' && (tuning.resolution || tuning.focus)) {
+      const video = { ...constraints.video };
+      if (tuning.resolution) {
+        const [w, h] = tuning.resolution;
+        video.width = { ideal: w };
+        video.height = { ideal: h };
       }
-      originalResize();
-    };
-  }
+      if (tuning.focus) video.advanced = [...(video.advanced ?? []), { focusMode: 'continuous' }];
+      constraints = { ...constraints, video };
+    }
+    return original(constraints);
+  };
+}
+
+export function applyFov(mindar, fov) {
+  if (!fov || fov === 45) return;
+  const originalResize = mindar.resize.bind(mindar);
+  let patched = false;
+  mindar.resize = () => {
+    const ctrl = mindar.controller;
+    if (ctrl && !patched && ctrl._glProjectionMatrix) {
+      patched = true;
+      setControllerFov(ctrl, fov);
+    }
+    originalResize();
+  };
 }
 
 function setControllerFov(ctrl, fovLongDeg) {

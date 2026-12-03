@@ -10,7 +10,8 @@ const texLoader = new THREE.TextureLoader();
 /**
  * @returns {{ object: THREE.Object3D, ready: Promise<void>,
  *             onFound(): void, onLost(): void, update(dt: number): void,
- *             prime(): void }}
+ *             prime(): void, dispose(): void, media: HTMLMediaElement[] }}
+ *   media = 소리가 나는 영상 요소들 (녹화할 때 소리를 함께 담는 데 사용)
  */
 export function createContent(cfg) {
   const root = new THREE.Group();
@@ -21,7 +22,7 @@ export function createContent(cfg) {
 
   const size = cfg.size ?? 1;
   const noop = () => {};
-  const content = { object: root, ready: Promise.resolve(), onFound: noop, onLost: noop, update: noop, prime: noop };
+  const content = { object: root, ready: Promise.resolve(), onFound: noop, onLost: noop, update: noop, prime: noop, dispose: noop, media: [] };
 
   if (cfg.type === 'model') buildModel(cfg, size, root, content);
   else if (cfg.type === 'image') buildImage(cfg, size, root, content);
@@ -131,6 +132,8 @@ function buildPortal(cfg, size, root, content) {
   });
 
   content.prime = () => children.forEach((c) => c.prime());
+  content.dispose = () => children.forEach((c) => c.dispose());
+  content.media = children.flatMap((c) => c.media);
   content.onFound = () => {
     progress = 0;
     opening = true;
@@ -311,4 +314,11 @@ function buildVideo(cfg, size, root, content) {
   };
   content.onFound = () => { video.play().catch((e) => console.warn('영상 재생 실패:', e)); };
   content.onLost = () => video.pause();
+  content.dispose = () => {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    tex.dispose();
+  };
+  if (cfg.sound) content.media.push(video);
 }

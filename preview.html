@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AR Preview</title>
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #20242b; font-family: system-ui, sans-serif; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #15151d; font-family: system-ui, sans-serif; }
     #container { position: absolute; inset: 0; }
     #hud {
       position: absolute; top: 12px; left: 12px; z-index: 10; color: #eee; font-size: 13px;
       background: rgba(0,0,0,.55); padding: 10px 12px; border-radius: 8px; line-height: 1.6;
     }
     #hud b { font-size: 15px; }
-    #targets { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-    #targets button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid #555; background: #333; color: #eee; cursor: pointer; }
+    #targets, #variants { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    #hud button.on { background: #eee; color: #111; }
+    #hud button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid #555; background: #333; color: #eee; cursor: pointer; }
   </style>
   <script type="importmap">
   {
@@ -31,6 +32,7 @@
     드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동<br>
     빨강=x, 초록=y, 파랑=z(이미지 바깥쪽)
     <div id="targets"></div>
+    <div id="variants"></div>
   </div>
   <script type="module" src="./js/preview.js"></script>
 </body>

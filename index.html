@@ -2,85 +2,212 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Image AR</title>
-  <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
-    /* z-index: 0 으로 쌓임 맥락을 만들어야 MindAR의 카메라 영상(z-index:-2)이
-       body 배경 뒤로 숨지 않음 */
-    #container { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
-    .overlay {
-      position: absolute; inset: 0; z-index: 10;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-      background: #111; color: #eee; text-align: center; padding: 24px; box-sizing: border-box;
-    }
-    .overlay h1 { margin: 0; font-size: 22px; }
-    .overlay p { margin: 0; font-size: 15px; color: #aaa; line-height: 1.5; }
-    #start {
-      font-size: 18px; padding: 14px 40px; border: 0; border-radius: 999px;
-      background: #3b82f6; color: #fff; cursor: pointer;
-    }
-    #start:disabled { opacity: .5; }
-    /* 촬영 버튼 */
-    #shutter {
-      position: absolute; left: 50%; bottom: 32px; z-index: 15; transform: translateX(-50%);
-      width: 68px; height: 68px; border-radius: 50%; padding: 0; cursor: pointer;
-      border: 4px solid rgba(255,255,255,.9); background: rgba(255,255,255,.35);
-      box-shadow: 0 2px 10px rgba(0,0,0,.4);
-    }
-    #shutter:active { background: rgba(255,255,255,.8); }
-    #flash { position: absolute; inset: 0; z-index: 16; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
-    #flash.on { opacity: .8; transition: none; }
-    /* 촬영 결과 */
-    #shot {
-      position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.92);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-      padding: 16px; box-sizing: border-box;
-    }
-    #shot[hidden] { display: none; }
-    #shot img { max-width: 100%; max-height: calc(100% - 120px); border-radius: 8px; }
-    #shot .hint { color: #aaa; font-size: 13px; }
-    #shot .row { display: flex; gap: 10px; }
-    #shot .row > * {
-      font: inherit; font-size: 16px; padding: 10px 20px; border-radius: 999px; border: 0;
-      background: #3b82f6; color: #fff; text-decoration: none; cursor: pointer;
-    }
-    #shot .row > .secondary { background: #444; }
-    #status {
-      position: absolute; left: 16px; right: 16px; bottom: 24px; z-index: 20;
-      padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,.7); color: #fff;
-      font-size: 14px; text-align: center;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b10">
+  <title>AR 카드</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="./css/app.css">
   <script type="importmap">
   {
     "imports": {
       "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
       "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
-      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js",
+      "mindar-image": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js"
     }
   }
   </script>
 </head>
 <body>
-  <div id="container"></div>
-  <div class="overlay">
-    <h1>이미지 AR</h1>
-    <p>버튼을 누르고 카메라 권한을 허용한 뒤<br>타깃 이미지를 화면에 비춰 주세요.</p>
-    <button id="start">AR 시작</button>
-  </div>
-  <button id="shutter" aria-label="사진 찍기" hidden></button>
-  <div id="flash"></div>
-  <div id="shot" hidden>
-    <img id="shot-img" alt="촬영한 사진">
-    <div class="hint">사진을 길게 눌러도 저장할 수 있어요</div>
-    <div class="row">
-      <a id="shot-save" download>저장</a>
-      <button id="shot-share" hidden>공유</button>
-      <button id="shot-close" class="secondary">닫기</button>
+
+  <!-- ───────── 메인 화면 ───────── -->
+  <main id="home">
+    <header class="top">
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span id="app-name">AR 카드</span></div>
+      <button id="open-settings" class="icon-btn" aria-label="설정">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+    </header>
+
+    <section class="hero">
+      <h1 id="headline">카드를 비추면<br><em>살아 움직여요</em></h1>
+      <p id="tagline"></p>
+    </section>
+
+    <section>
+      <div class="sec-head">
+        <h2>내 카드</h2>
+        <span id="card-count" class="count"></span>
+      </div>
+      <div id="grid" class="grid"></div>
+    </section>
+
+    <section class="how">
+      <h2>이렇게 써요</h2>
+      <ol>
+        <li><b>카드 준비</b><span>카드를 인쇄하거나 다른 화면에 띄워요</span></li>
+        <li><b>스캔</b><span>스캔 시작을 누르고 카드를 비춰요</span></li>
+        <li><b>촬영</b><span>사진·영상으로 소리 없이 남겨요</span></li>
+      </ol>
+    </section>
+
+    <p class="foot">직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.</p>
+
+    <div class="cta-bar">
+      <button id="start" class="cta">
+        <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 12h8"/></svg>
+        스캔 시작
+      </button>
+    </div>
+  </main>
+
+  <!-- ───────── AR 화면 ───────── -->
+  <div id="ar" hidden>
+    <div id="container"></div>
+
+    <div id="scan" class="scan">
+      <div class="scan-frame"><i></i><i></i><i></i><i></i><span></span></div>
+      <p>카드를 화면 안에 비춰 주세요</p>
+    </div>
+
+    <div class="ar-top">
+      <button id="ar-close" class="glass-btn" aria-label="닫기">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="ar-pill" class="pill" hidden></div>
+      <div id="rec-time" class="pill rec" hidden><i></i><span>00:00</span></div>
+      <span class="glass-spacer"></span>
+    </div>
+
+    <div class="ar-bottom">
+      <div id="modes" class="modes" role="tablist">
+        <button data-mode="photo" class="on" role="tab">사진</button>
+        <button data-mode="video" role="tab">동영상</button>
+      </div>
+      <div class="shoot-row">
+        <button id="last-shot" class="last-shot" aria-label="방금 찍은 것 보기" hidden></button>
+        <button id="shutter" class="shutter" aria-label="촬영"><span></span></button>
+      </div>
+    </div>
+
+    <div id="flash"></div>
+    <div id="ar-loading" class="ar-loading">
+      <div class="spinner"></div>
+      <p id="ar-loading-text">준비 중…</p>
     </div>
   </div>
-  <div id="status" hidden></div>
+
+  <!-- 촬영 결과 -->
+  <div id="result" class="result" hidden>
+    <div class="result-media">
+      <img id="result-img" alt="촬영한 사진" hidden>
+      <video id="result-video" controls playsinline loop hidden></video>
+    </div>
+    <p class="result-hint" id="result-hint"></p>
+    <div class="result-actions">
+      <button id="result-close" class="btn ghost">다시 찍기</button>
+      <a id="result-save" class="btn" download>저장</a>
+      <button id="result-share" class="btn primary" hidden>공유</button>
+    </div>
+  </div>
+
+  <!-- ───────── 시트: 카드 상세 ───────── -->
+  <div id="sheet-card" class="sheet-wrap" hidden>
+    <div class="backdrop" data-close></div>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="grab"></div>
+      <div class="detail">
+        <div class="detail-img"><img id="detail-img" alt=""></div>
+        <div class="detail-body">
+          <h3 id="detail-name"></h3>
+          <p id="detail-type" class="muted"></p>
+          <div id="detail-variants" class="chips"></div>
+        </div>
+      </div>
+      <p id="detail-note" class="note"></p>
+      <div class="actions">
+        <a id="detail-open" class="btn" target="_blank" rel="noopener">카드 이미지 열기</a>
+        <a id="detail-preview" class="btn" target="_blank" rel="noopener">3D 미리보기</a>
+      </div>
+      <div class="actions" id="detail-own">
+        <button id="detail-edit" class="btn">수정</button>
+        <button id="detail-delete" class="btn danger">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ───────── 시트: 카드 추가·수정 ───────── -->
+  <div id="sheet-editor" class="sheet-wrap" hidden>
+    <div class="backdrop" data-close></div>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="grab"></div>
+      <div class="sheet-head">
+        <h3 id="ed-title">카드 추가</h3>
+        <button class="icon-btn" data-close aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+
+      <label class="field">
+        <span>카드 이름</span>
+        <input id="ed-name" type="text" maxlength="30" placeholder="예: 첫 번째 포토카드" autocomplete="off">
+      </label>
+
+      <div class="pickers">
+        <label class="picker">
+          <input id="ed-target" type="file" accept="image/*" hidden>
+          <div id="ed-target-prev" class="picker-prev">
+            <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 14l2-2 4 4"/><circle cx="10" cy="8.5" r="1.2"/></svg>
+          </div>
+          <b>① 인식할 이미지</b>
+          <small>카메라로 비출 카드·사진</small>
+        </label>
+        <label class="picker">
+          <input id="ed-content" type="file" accept="image/*,video/*,.glb,model/gltf-binary" hidden>
+          <div id="ed-content-prev" class="picker-prev">
+            <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+          </div>
+          <b>② 띄울 콘텐츠</b>
+          <small>3D(.glb) · 이미지 · 영상</small>
+        </label>
+      </div>
+
+      <div id="ed-options" hidden>
+        <label class="field">
+          <span>크기 <output id="ed-size-out">카드 폭의 100%</output></span>
+          <input id="ed-size" type="range" min="0.3" max="2" step="0.05" value="1">
+        </label>
+        <label class="toggle" data-for="model"><span>천천히 회전</span><input id="ed-rotate" type="checkbox" checked><i></i></label>
+        <label class="toggle" data-for="video"><span>소리 재생</span><input id="ed-sound" type="checkbox" checked><i></i></label>
+        <label class="toggle" data-for="image video"><span>카드 위로 띄우기</span><input id="ed-lift" type="checkbox"><i></i></label>
+      </div>
+
+      <div id="ed-progress" class="progress" hidden><div></div><span></span></div>
+      <button id="ed-save" class="btn primary block">저장</button>
+    </div>
+  </div>
+
+  <!-- ───────── 시트: 설정 ───────── -->
+  <div id="sheet-settings" class="sheet-wrap" hidden>
+    <div class="backdrop" data-close></div>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="grab"></div>
+      <div class="sheet-head">
+        <h3>설정</h3>
+        <button class="icon-btn" data-close aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="field">
+        <span>트래킹 <output id="set-tracking-hint"></output></span>
+        <div id="set-tracking" class="segment"></div>
+      </div>
+      <div class="field">
+        <span>카메라 화질 <output id="set-camera-hint"></output></span>
+        <div id="set-camera" class="segment"></div>
+      </div>
+      <p class="note">콘텐츠가 떨리면 <b>부드럽게</b>, 늦게 따라오면 <b>빠르게</b>로 바꿔 보세요. AR이 끊기면 카메라 화질을 <b>표준</b>으로 두세요.</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

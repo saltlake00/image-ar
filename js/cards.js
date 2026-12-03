@@ -1,0 +1,76 @@
+// 카드 목록 = 기본 제공 카드(config.js) + 사용자가 추가한 카드(IndexedDB)
+// 메인 화면, AR, PC 미리보기가 모두 같은 형태로 쓰도록 하나로 맞춰 줍니다.
+import { BUILTIN } from './config.js';
+import { listCards } from './store.js';
+
+const TYPE_LABEL = { model: '3D 모델', image: '이미지', video: '영상', portal: '포털' };
+export const typeLabel = (type) => TYPE_LABEL[type] ?? 'AR';
+
+let urls = [];
+function blobUrl(blob) {
+  const u = URL.createObjectURL(blob);
+  urls.push(u);
+  return u;
+}
+
+// 사용자 카드의 저장값 → content.js 가 이해하는 콘텐츠 설정
+export function userContents(content, src) {
+  const size = content.size ?? 1;
+  if (content.type === 'model') {
+    return [{ type: 'model', src, size, autoRotate: content.autoRotate ? 30 : 0 }];
+  }
+  const z = content.lift ? 0.18 : 0.01;      // 카드 위로 살짝 띄우기
+  if (content.type === 'video') {
+    return [{ type: 'video', src, size, sound: !!content.sound, position: [0, 0, z] }];
+  }
+  return [{ type: 'image', src, size, position: [0, 0, z] }];
+}
+
+/**
+ * @returns {Promise<Array<{ id, name, builtin, image, rotation, target?, record?,
+ *                           variants: Array<{ id, label, contents }> }>>}
+ */
+export async function loadLibrary() {
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  urls = [];
+
+  const out = BUILTIN.cards.map((c) => ({
+    id: c.id,
+    name: c.name,
+    builtin: true,
+    image: c.image,
+    target: c.target,
+    rotation: c.rotation ?? 0,
+    variants: (c.variants ?? [{ id: 'default', contents: c.contents ?? [] }])
+      .map((v) => ({ ...v, label: v.label ?? typeLabel(v.contents.at(0)?.type) })),
+  }));
+
+  let records = [];
+  try {
+    records = await listCards();
+  } catch (e) {
+    console.warn('저장된 카드를 읽지 못했습니다:', e);
+  }
+  for (const r of records) {
+    out.push({
+      id: r.id,
+      name: r.name,
+      builtin: false,
+      image: blobUrl(r.thumb),
+      rotation: 0,
+      record: r,
+      variants: [{
+        id: 'default',
+        label: typeLabel(r.content.type),
+        contents: userContents(r.content, blobUrl(r.content.blob)),
+      }],
+    });
+  }
+  return out;
+}
+
+// 카드에서 지금 고른 효과 (설정에 저장된 선택 → 없으면 첫 번째)
+export function activeVariant(card, settings) {
+  const id = settings?.variant?.[card.id];
+  return card.variants.find((v) => v.id === id) ?? card.variants.at(0);
+}
