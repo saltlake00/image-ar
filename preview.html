@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AR Preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #20242b; font-family: system-ui, sans-serif; }
+    #container { position: absolute; inset: 0; }
+    #hud {
+      position: absolute; top: 12px; left: 12px; z-index: 10; color: #eee; font-size: 13px;
+      background: rgba(0,0,0,.55); padding: 10px 12px; border-radius: 8px; line-height: 1.6;
+    }
+    #hud b { font-size: 15px; }
+    #targets { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    #targets button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid #555; background: #333; color: #eee; cursor: pointer; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="container"></div>
+  <div id="hud">
+    <b>PC 미리보기</b> · <span id="label"></span><br>
+    드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동<br>
+    빨강=x, 초록=y, 파랑=z(이미지 바깥쪽)
+    <div id="targets"></div>
+  </div>
+  <script type="module" src="./js/preview.js"></script>
+</body>
+</html>

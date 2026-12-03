@@ -1,0 +1,78 @@
+// AR 페이지 (index.html)
+import * as THREE from 'three';
+import { MindARThree } from 'mindar-image-three';
+import { TARGETS_SRC, CONTENTS, TRACKING } from './config.js';
+import { createContent } from './content.js';
+
+const startBtn = document.getElementById('start');
+const statusEl = document.getElementById('status');
+
+const mindar = new MindARThree({
+  container: document.getElementById('container'),
+  imageTargetSrc: TARGETS_SRC,
+  uiScanning: true,
+  uiLoading: true,
+  ...TRACKING,
+});
+const { renderer, scene, camera } = mindar;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(0.5, 1, 2);
+scene.add(sun);
+
+// 타깃별 앵커에 콘텐츠 연결
+const contents = [];
+const anchors = new Map();
+for (const cfg of CONTENTS) {
+  const content = createContent(cfg);
+  contents.push(content);
+
+  if (!anchors.has(cfg.target)) {
+    const anchor = mindar.addAnchor(cfg.target);
+    anchor.items = [];
+    anchor.onTargetFound = () => {
+      anchor.items.forEach((c) => c.onFound());
+      setStatus('');
+    };
+    anchor.onTargetLost = () => anchor.items.forEach((c) => c.onLost());
+    anchors.set(cfg.target, anchor);
+  }
+  const anchor = anchors.get(cfg.target);
+  anchor.group.add(content.object);
+  anchor.items.push(content);
+}
+
+function setStatus(text) {
+  statusEl.textContent = text;
+  statusEl.hidden = !text;
+}
+
+startBtn.addEventListener('click', async () => {
+  startBtn.disabled = true;
+  contents.forEach((c) => c.prime());   // 영상 소리 재생 권한 확보 (터치 직후여야 함)
+  try {
+    await mindar.start();
+  } catch (e) {
+    console.error(e);
+    startBtn.disabled = false;
+    setStatus('카메라를 시작하지 못했습니다. HTTPS 주소인지, 카메라 권한을 허용했는지 확인하세요.');
+    return;
+  }
+  startBtn.parentElement.remove();
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = clock.getDelta();
+    contents.forEach((c) => c.update(dt));
+    renderer.render(scene, camera);
+  });
+});
+
+// 앱 전환 등으로 화면이 가려지면 영상 정지
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) contents.forEach((c) => c.onLost());
+});
+
+if (!window.isSecureContext) {
+  setStatus('HTTPS가 아니라서 카메라가 켜지지 않을 수 있습니다.');
+}
