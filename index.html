@@ -21,6 +21,31 @@
       background: #3b82f6; color: #fff; cursor: pointer;
     }
     #start:disabled { opacity: .5; }
+    /* 촬영 버튼 */
+    #shutter {
+      position: absolute; left: 50%; bottom: 32px; z-index: 15; transform: translateX(-50%);
+      width: 68px; height: 68px; border-radius: 50%; padding: 0; cursor: pointer;
+      border: 4px solid rgba(255,255,255,.9); background: rgba(255,255,255,.35);
+      box-shadow: 0 2px 10px rgba(0,0,0,.4);
+    }
+    #shutter:active { background: rgba(255,255,255,.8); }
+    #flash { position: absolute; inset: 0; z-index: 16; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+    #flash.on { opacity: .8; transition: none; }
+    /* 촬영 결과 */
+    #shot {
+      position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.92);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      padding: 16px; box-sizing: border-box;
+    }
+    #shot[hidden] { display: none; }
+    #shot img { max-width: 100%; max-height: calc(100% - 120px); border-radius: 8px; }
+    #shot .hint { color: #aaa; font-size: 13px; }
+    #shot .row { display: flex; gap: 10px; }
+    #shot .row > * {
+      font: inherit; font-size: 16px; padding: 10px 20px; border-radius: 999px; border: 0;
+      background: #3b82f6; color: #fff; text-decoration: none; cursor: pointer;
+    }
+    #shot .row > .secondary { background: #444; }
     #status {
       position: absolute; left: 16px; right: 16px; bottom: 24px; z-index: 20;
       padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,.7); color: #fff;
@@ -43,6 +68,17 @@
     <h1>이미지 AR</h1>
     <p>버튼을 누르고 카메라 권한을 허용한 뒤<br>타깃 이미지를 화면에 비춰 주세요.</p>
     <button id="start">AR 시작</button>
+  </div>
+  <button id="shutter" aria-label="사진 찍기" hidden></button>
+  <div id="flash"></div>
+  <div id="shot" hidden>
+    <img id="shot-img" alt="촬영한 사진">
+    <div class="hint">사진을 길게 눌러도 저장할 수 있어요</div>
+    <div class="row">
+      <a id="shot-save" download>저장</a>
+      <button id="shot-share" hidden>공유</button>
+      <button id="shot-close" class="secondary">닫기</button>
+    </div>
   </div>
   <div id="status" hidden></div>
   <script type="module" src="./js/main.js"></script>

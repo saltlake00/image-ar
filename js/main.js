@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { TARGETS_SRC, CONTENTS, TRACKING } from './config.js';
 import { createContent } from './content.js';
+import { captureFrame, fileName } from './capture.js';
 
 const startBtn = document.getElementById('start');
 const statusEl = document.getElementById('status');
@@ -60,6 +61,7 @@ startBtn.addEventListener('click', async () => {
     return;
   }
   startBtn.parentElement.remove();
+  document.getElementById('shutter').hidden = false;
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
@@ -67,6 +69,48 @@ startBtn.addEventListener('click', async () => {
     renderer.render(scene, camera);
   });
 });
+
+// ── 무음 촬영 ──
+const shutter = document.getElementById('shutter');
+const flash = document.getElementById('flash');
+const shot = document.getElementById('shot');
+const shotImg = document.getElementById('shot-img');
+const shotSave = document.getElementById('shot-save');
+const shotShare = document.getElementById('shot-share');
+let shotFile = null;
+
+shutter.addEventListener('click', async () => {
+  shutter.disabled = true;
+  try {
+    const blob = await captureFrame(document.getElementById('container'), () => renderer.render(scene, camera));
+    flash.classList.add('on');
+    requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('on')));
+
+    if (shotImg.src) URL.revokeObjectURL(shotImg.src);
+    const url = URL.createObjectURL(blob);
+    const name = fileName();
+    shotFile = new File([blob], name, { type: 'image/jpeg' });
+    shotImg.src = url;
+    shotSave.href = url;
+    shotSave.download = name;
+    shotShare.hidden = !(navigator.canShare && navigator.canShare({ files: [shotFile] }));
+    shot.hidden = false;
+  } catch (e) {
+    console.error(e);
+    setStatus('촬영에 실패했습니다.');
+  } finally {
+    shutter.disabled = false;
+  }
+});
+
+shotShare.addEventListener('click', async () => {
+  try {
+    await navigator.share({ files: [shotFile] });
+  } catch (e) {
+    if (e.name !== 'AbortError') console.warn(e);
+  }
+});
+document.getElementById('shot-close').addEventListener('click', () => { shot.hidden = true; });
 
 // 앱 전환 등으로 화면이 가려지면 영상 정지
 document.addEventListener('visibilitychange', () => {

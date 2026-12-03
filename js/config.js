@@ -55,8 +55,15 @@ export const CONTENTS = DEMOS[demo] ?? DEMOS.model;
 //   { target: 2, type: 'video', src: './assets/intro.mp4',    size: 1, sound: true },
 // ];
 
-// 3) 흔들림 보정 — 떨리면 값을 낮추고, 반응이 굼뜨면 높이세요.
+// 3) 흔들림 보정 (One Euro 필터) — MindAR 기본값: cf 0.001, beta 1000
+//    - 멈춰 있을 때 떨린다      → filterMinCF 를 낮춤 (예: 0.0001)
+//    - 움직일 때 늦게 따라온다  → filterBeta 를 높임 (예: 1000 → 5000)
+//    폰에서 바로 시험하려면 주소 뒤에 ?cf=0.0005&beta=3000 처럼 붙이면 됩니다.
+const q = new URLSearchParams(location.search);
+const num = (key, fallback) => (q.has(key) && !Number.isNaN(Number(q.get(key))) ? Number(q.get(key)) : fallback);
 export const TRACKING = {
-  filterMinCF: 0.0001,
-  filterBeta: 0.001,
+  filterMinCF: num('cf', 0.001),
+  filterBeta: num('beta', 1000),
+  warmupTolerance: num('warmup', 5),   // 몇 프레임 연속 인식돼야 표시할지
+  missTolerance: num('miss', 5),       // 몇 프레임 놓쳐야 숨길지
 };
