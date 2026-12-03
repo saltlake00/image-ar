@@ -1,7 +1,8 @@
 // AR 페이지 (index.html)
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { TARGETS_SRC, CONTENTS, TRACKING } from './config.js';
+import { TARGETS_SRC, CONTENTS, TRACKING, CAMERA, TARGET_ROTATION } from './config.js';
+import { applyCameraTuning } from './camera.js';
 import { createContent } from './content.js';
 import { captureFrame, fileName } from './capture.js';
 
@@ -15,7 +16,9 @@ const mindar = new MindARThree({
   uiLoading: true,
   ...TRACKING,
 });
+applyCameraTuning(mindar, CAMERA);
 const { renderer, scene, camera } = mindar;
+if (new URLSearchParams(location.search).has('debug')) window.__ar = { mindar, scene, camera, renderer, THREE };
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.5));
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -37,11 +40,27 @@ for (const cfg of CONTENTS) {
       setStatus('');
     };
     anchor.onTargetLost = () => anchor.items.forEach((c) => c.onLost());
+    // 콘텐츠는 holder 아래에 붙임 → 타깃 방향 보정(회전·크기)을 한 곳에서 처리
+    anchor.holder = new THREE.Group();
+    anchor.holder.rotation.z = ((TARGET_ROTATION?.[cfg.target] ?? 0) * Math.PI) / 180;
+    anchor.group.add(anchor.holder);
     anchors.set(cfg.target, anchor);
   }
   const anchor = anchors.get(cfg.target);
-  anchor.group.add(content.object);
+  anchor.holder.add(content.object);
   anchor.items.push(content);
+}
+
+// MindAR 좌표의 1 = .mind 에 저장된 이미지의 가로폭. 90° 돌아간 타깃이면
+// 실제 이미지 가로폭은 저장된 세로폭이므로 그 비율만큼 줄여서 "가로폭 = 1" 규칙을 맞춤
+function fitHolders() {
+  const dims = mindar.controller?.markerDimensions;
+  if (!dims) return;
+  for (const [target, anchor] of anchors) {
+    const rot = Math.abs(TARGET_ROTATION?.[target] ?? 0) % 180;
+    const d = dims.at(target);
+    if (d && rot === 90) anchor.holder.scale.setScalar(d.at(1) / d.at(0));
+  }
 }
 
 function setStatus(text) {
@@ -60,6 +79,7 @@ startBtn.addEventListener('click', async () => {
     setStatus('카메라를 시작하지 못했습니다. HTTPS 주소인지, 카메라 권한을 허용했는지 확인하세요.');
     return;
   }
+  fitHolders();
   startBtn.parentElement.remove();
   document.getElementById('shutter').hidden = false;
   const clock = new THREE.Clock();

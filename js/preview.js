@@ -45,8 +45,9 @@ function buildTarget(index) {
       if (current !== index) return;   // 로딩 중 다른 타깃으로 바뀐 경우
       tex.colorSpace = THREE.SRGBColorSpace;
       const a = tex.image.height / tex.image.width;
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, a), new THREE.MeshBasicMaterial({ map: tex }));
-      plane.position.z = -0.001;
+      // AR의 카메라 화면처럼 '맨 뒤 배경' 역할: 깊이를 쓰지 않아야 portal 안쪽이 가려지지 않음
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, a), new THREE.MeshBasicMaterial({ map: tex, depthWrite: false }));
+      plane.renderOrder = -20;
       stage.add(plane);
     });
   } else {
