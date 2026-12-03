@@ -6,7 +6,9 @@
   <title>Image AR</title>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
-    #container { position: absolute; inset: 0; }
+    /* z-index: 0 으로 쌓임 맥락을 만들어야 MindAR의 카메라 영상(z-index:-2)이
+       body 배경 뒤로 숨지 않음 */
+    #container { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
     .overlay {
       position: absolute; inset: 0; z-index: 10;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
