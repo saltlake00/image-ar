@@ -397,6 +397,7 @@ function openEditor(record, replace = false) {
   Object.assign(ed, { record, targetFile: null, contentFile: null, type: record?.content.type ?? null, urls: [] });
   $('ed-title').textContent = record ? '카드 수정' : '카드 추가';
   $('ed-bundle').hidden = !!record;
+  $('ed-kibo').hidden = !!record || !library.some((c) => c.pack);
   $('ed-name').value = record?.name ?? '';
   $('ed-target').value = '';
   $('ed-content').value = '';
@@ -493,6 +494,63 @@ $('ed-save').addEventListener('click', async () => {
   } finally {
     busy = false;
     $('ed-save').disabled = false;
+  }
+});
+
+// ───────── 내 키보 넣기 ─────────
+// 「키보 읽기」 인식기의 표 한 줄 → 계정 전용 카드의 같은 종류 그림에 능력치를 얹은 카드 한 장. 규칙은 js/kibo.js.
+$('kibo-make').addEventListener('click', async () => {
+  if (busy) return;
+  const { parseKiboTable, findSpecies, drawKiboCard } = await import('./kibo.js');
+  const rows = parseKiboTable($('kibo-text').value);
+  if (!rows.length) { toast('표를 읽지 못했어요. 「키보 읽기」에서 [표 복사]한 내용을 그대로 붙여 넣어 주세요', 4500); return; }
+  const kibo = rows[0];
+  const base = findSpecies(kibo.name, library.filter((c) => c.pack));
+  if (!base) { toast(`「${kibo.name}」에 맞는 종류의 카드가 없어요`, 4500); return; }
+  busy = true;
+  $('ed-save').disabled = true;
+  $('kibo-make').disabled = true;
+  try {
+    setProgress(0, '카드 그림을 만드는 중…');
+    const model = base.variants[0].contents[0];
+    const [imgRes, modelRes] = await Promise.all([fetch(base.image), fetch(model.src)]);
+    if (!imgRes.ok || !modelRes.ok) throw new Error(`${base.name} 카드 파일을 내려받지 못했어요.`);
+    const canvas = drawKiboCard(await createImageBitmap(await imgRes.blob()), kibo);
+    const image = await new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('그림을 만들지 못했어요.'))), 'image/png'));
+    const { compileTarget, rateTarget } = await compileModule();
+    const target = await compileTarget(image, (p) => setProgress(p, `이미지 분석 중… ${Math.round(p)}%`));
+    const rating = rateTarget(target.points, target.features);
+    const fileName = decodeURIComponent(model.src.split('/').pop());
+    await putCard({
+      id: newId(),
+      created: Date.now(),
+      name: kibo.name,
+      ...target,
+      thumb: image,                         // 띄우거나 인쇄할 그림이라 줄이지 않고 둔다
+      content: {
+        type: 'model',
+        blob: new File([await modelRes.blob()], fileName, { type: 'model/gltf-binary' }),
+        fileName, size: 1, autoRotate: true, sound: true, lift: false,
+      },
+      kibo,
+      ...(user?.id ? { owner: user.id, rev: 0, dirty: true } : {}),
+    });
+    $('kibo-text').value = '';
+    busy = false;
+    back();
+    await refresh();
+    sync();
+    const more = rows.length > 1 ? ` (표 ${rows.length}줄 가운데 첫 줄)` : '';
+    toast(`「${kibo.name}」 카드를 만들었어요${more} · ${rating.text}`, 4500);
+  } catch (e) {
+    console.error(e);
+    toast(e?.name === 'QuotaExceededError' ? '저장 공간이 부족해요.' : `만들지 못했어요. ${e?.message ?? ''}`, 4500);
+  } finally {
+    busy = false;
+    $('ed-save').disabled = false;
+    $('kibo-make').disabled = false;
+    $('ed-progress').hidden = true;
   }
 });
 

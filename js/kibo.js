@@ -1,0 +1,191 @@
+// 내 키보 넣기: 「키보 읽기」 인식기가 만든 표 한 줄 → 능력치가 적힌 카드 그림.
+// 그림은 계정 전용 카드(js/pack.js)의 같은 종류 카드 위에 능력치 칸을 얹어 만든다.
+// 표 읽기·종류 찾기는 화면을 쓰지 않으므로 test/kibo.mjs가 그대로 돌린다.
+
+// 인식기 표의 열 순서. 머리줄이 없는 줄을 붙여 넣었을 때 이 순서로 읽는다.
+export const COLUMNS = [
+  'name', '전투력', '레벨', '태그', '체력', '체력등급', '공격', '공격등급', '방어', '방어등급',
+  '속도', '속도등급', '치명', '치명등급', '여섯째', '여섯째등급', '스킬', '특성1', '특성2', '특성3', '특성4', 'note',
+];
+const STATS = ['체력', '공격', '방어', '속도', '치명', '여섯째'];
+
+/**
+ * 붙여 넣은 표(탭 구분)를 키보 목록으로. 첫 칸이 name인 줄은 머리줄로 본다.
+ * 「확인필요」가 남은 칸은 비운다(인식기가 자신 없다고 표시한 값).
+ * @returns {Array<{ name, power, level, tags: string[], stats: Array<{ label, value, grade }>, skill, traits: string[] }>}
+ */
+export function parseKiboTable(text) {
+  const lines = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
+  let cols = COLUMNS;
+  const out = [];
+  for (const line of lines) {
+    const cells = line.split('\t').map((c) => c.trim());
+    if (cells[0].toLowerCase() === 'name') { cols = cells; continue; }
+    if (cells.length < 5) continue;                       // 탭이 없는 글은 표가 아니다
+    const row = Object.fromEntries(cols.map((c, i) => [c, clean(cells[i])]));
+    if (!row.name) continue;
+    out.push({
+      name: row.name,
+      power: row['전투력'],
+      level: row['레벨'],
+      tags: row['태그'].split(',').map((t) => t.trim()).filter(Boolean),
+      stats: STATS.map((s) => ({ label: s === '여섯째' ? '특수' : s, value: row[s], grade: row[`${s}등급`] }))
+        .filter((s) => s.value),
+      skill: row['스킬'],
+      traits: ['특성1', '특성2', '특성3', '특성4'].map((k) => row[k]).filter(Boolean),
+    });
+  }
+  return out;
+}
+const clean = (v) => {
+  const s = String(v ?? '').trim();
+  return /확인\s*필요/.test(s) || s === '?' ? '' : s;
+};
+
+/**
+ * 이름으로 종류 찾기. 「별빛 팬텀플라이」처럼 앞에 꾸밈말이 붙으므로, 이름에 통째로 들어 있는
+ * 카드 이름 가운데 가장 긴 것을 고른다(띄어쓰기는 무시).
+ */
+export function findSpecies(name, cards) {
+  const squash = (s) => String(s ?? '').replace(/\s+/g, '');
+  const n = squash(name);
+  let best = null;
+  for (const c of cards) {
+    const k = squash(c.name);
+    if (k && n.includes(k) && (!best || k.length > squash(best.name).length)) best = c;
+  }
+  return best;
+}
+
+// ── 그림 ──
+const GRADE_COLOR = { SS: '#ffcf4a', S: '#f4b63a', A: '#b98cf0', B: '#62a8f5', C: '#6fcf8a', D: '#aab4b8' };
+const FONT = '"Pretendard", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+// 칸 너비를 넘는 글은 줄여 쓴다
+function fitText(ctx, text, x, y, maxWidth, size, weight = 700) {
+  let px = size;
+  do {
+    ctx.font = `${weight} ${px}px ${FONT}`;
+    px -= 1;
+  } while (ctx.measureText(text).width > maxWidth && px > 10);
+  ctx.fillText(text, x, y);
+}
+
+/**
+ * 카드 그림(700×1000 기준) 위쪽 빈 곳에 능력치 칸을 그린다. 좌표는 700 폭 기준이고 그림 크기에 맞춰 늘린다.
+ * @param {CanvasImageSource & { width: number, height: number }} image  같은 종류의 카드 그림
+ * @param {ReturnType<typeof parseKiboTable>[number]} kibo
+ * @returns {HTMLCanvasElement}
+ */
+export function drawKiboCard(image, kibo) {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth ?? image.width;
+  canvas.height = image.naturalHeight ?? image.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  ctx.scale(canvas.width / 700, canvas.width / 700);
+  ctx.textBaseline = 'middle';
+
+  const X = 44, Y = 132, W = 612, H = 362;
+  roundRect(ctx, X, Y, W, H, 18);
+  ctx.fillStyle = 'rgba(12, 44, 46, .86)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#bfe9dc';
+  ctx.stroke();
+
+  // 이름 · 레벨
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'left';
+  fitText(ctx, kibo.name, X + 22, Y + 40, W - 170, 36, 800);
+  if (kibo.level) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffe28a';
+    fitText(ctx, `Lv.${kibo.level}`, X + W - 22, Y + 40, 120, 32, 800);
+  }
+  // 전투력 · 태그
+  ctx.textAlign = 'left';
+  let tx = X + 22;
+  if (kibo.power) {
+    const power = Number(kibo.power.replace(/\D/g, ''));
+    const label = `전투력 ${Number.isFinite(power) && power ? power.toLocaleString('en-US') : kibo.power}`;
+    ctx.font = `800 24px ${FONT}`;
+    const w = ctx.measureText(label).width + 24;
+    roundRect(ctx, tx, Y + 70, w, 36, 8);
+    ctx.fillStyle = '#ffe28a';
+    ctx.fill();
+    ctx.fillStyle = '#12302f';
+    ctx.fillText(label, tx + 12, Y + 89);
+    tx += w + 10;
+  }
+  ctx.font = `700 20px ${FONT}`;
+  for (const tag of kibo.tags) {
+    const w = ctx.measureText(tag).width + 20;
+    if (tx + w > X + W - 18) break;
+    roundRect(ctx, tx, Y + 70, w, 36, 8);
+    ctx.fillStyle = 'rgba(255,255,255,.16)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#e8fff8';
+    ctx.fillText(tag, tx + 10, Y + 89);
+    tx += w + 8;
+  }
+
+  // 능력치 6칸 (2열 × 3줄)
+  const cw = (W - 44 - 14) / 2;
+  kibo.stats.slice(0, 6).forEach((s, i) => {
+    const x = X + 22 + (i % 2) * (cw + 14);
+    const y = Y + 122 + Math.floor(i / 2) * 52;
+    roundRect(ctx, x, y, cw, 44, 8);
+    ctx.fillStyle = i % 4 === 0 || i % 4 === 3 ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.28)';
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#a9dccd';
+    ctx.font = `700 21px ${FONT}`;
+    ctx.fillText(s.label, x + 12, y + 23);
+    const grade = s.grade && GRADE_COLOR[s.grade] ? s.grade : '';
+    if (grade) {
+      roundRect(ctx, x + cw - 54, y + 7, 44, 30, 6);
+      ctx.fillStyle = GRADE_COLOR[grade];
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#1a1a1a';
+      ctx.font = `900 21px ${FONT}`;
+      ctx.fillText(grade, x + cw - 32, y + 23);
+    }
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#fff';
+    fitText(ctx, s.value, x + cw - (grade ? 64 : 12), y + 23, cw - 150, 27, 800);
+  });
+
+  // 스킬 · 특성
+  ctx.textAlign = 'left';
+  let y = Y + 122 + 3 * 52 + 22;
+  if (kibo.skill) {
+    ctx.fillStyle = '#ffe28a';
+    ctx.font = `800 21px ${FONT}`;
+    ctx.fillText('스킬', X + 22, y);
+    ctx.fillStyle = '#fff';
+    fitText(ctx, kibo.skill, X + 74, y, W - 100, 23, 700);
+  }
+  if (kibo.traits.length) {
+    y += 34;
+    ctx.fillStyle = '#ffe28a';
+    ctx.font = `800 21px ${FONT}`;
+    ctx.fillText('특성', X + 22, y);
+    ctx.fillStyle = '#e8fff8';
+    fitText(ctx, kibo.traits.join(' · '), X + 74, y, W - 100, 21, 700);
+  }
+  return canvas;
+}
