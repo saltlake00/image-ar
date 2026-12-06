@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "image-ar",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "5928a54b-1d44-406f-9a40-85a2e91eedb2",
       "migrations_dir": "server/migrations"
     }
   ]
