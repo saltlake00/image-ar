@@ -7,7 +7,8 @@
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 migrations apply image-ar --local",
     "db:remote": "wrangler d1 migrations apply image-ar --remote",
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs",
+    "test:bundle": "node test/bundle.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.171.0"

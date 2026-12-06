@@ -141,6 +141,8 @@ h2 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 .btn.danger { color: var(--danger); }
 .btn.block { width: 100%; flex: none; }
 .btn:disabled { opacity: .5; }
+#ed-bundle { margin-top: 14px; }
+#ed-bundle small { display: block; margin-top: 8px; font-size: 12.5px; opacity: .7; line-height: 1.5; }
 .actions { display: flex; gap: 10px; margin-top: 10px; }
 
 .field { display: grid; gap: 9px; margin-top: 18px; }

@@ -393,6 +393,7 @@ function openEditor(record, replace = false) {
   ed.urls.forEach((u) => URL.revokeObjectURL(u));
   Object.assign(ed, { record, targetFile: null, contentFile: null, type: record?.content.type ?? null, urls: [] });
   $('ed-title').textContent = record ? '카드 수정' : '카드 추가';
+  $('ed-bundle').hidden = !!record;
   $('ed-name').value = record?.name ?? '';
   $('ed-target').value = '';
   $('ed-content').value = '';
@@ -490,6 +491,69 @@ $('ed-save').addEventListener('click', async () => {
     busy = false;
     $('ed-save').disabled = false;
   }
+});
+
+// ───────── 카드 묶음 가져오기 ─────────
+// AR 카드 공방의 zip(cards.json + PNG + .mind + 모델)을 카드 여러 장으로 저장한다. 읽는 규칙은 js/bundle.js.
+$('bundle-pick').addEventListener('click', () => $('bundle-files').click());
+$('bundle-files').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length || busy) return;
+  busy = true;
+  $('ed-save').disabled = true;
+  $('bundle-pick').disabled = true;
+  let saved = 0;
+  const notes = [];
+  try {
+    setProgress(0, '묶음을 읽는 중…');
+    const { readBundle } = await import('./bundle.js');
+    const { cards, skipped } = await readBundle(files);
+    notes.push(...skipped);
+    const have = new Set((await listCards()).map((c) => `${c.name}\n${c.content.fileName}`));
+    const { compileTarget, importTarget } = await compileModule();
+    const start = Date.now();
+    for (const [i, c] of cards.entries()) {
+      const step = (p) => setProgress(((i + p / 100) / cards.length) * 100, `${i + 1}/${cards.length} ${c.name}`);
+      step(0);
+      if (have.has(`${c.name}\n${c.contentName}`)) { notes.push(`${c.name}: 이미 있는 카드라 건너뜀`); continue; }
+      const content = new File([c.content], c.contentName, /\.glb$/i.test(c.contentName) ? { type: 'model/gltf-binary' } : {});
+      const type = contentTypeOf(content);
+      if (!type) { notes.push(`${c.name}: ${c.contentName}은 쓸 수 없는 파일`); continue; }
+      try {
+        const image = new Blob([c.target], { type: 'image/png' });
+        const target = (c.mind && await importTarget(image, c.mind)) || await compileTarget(image, step);
+        await putCard({
+          id: newId(),
+          created: start + i,                 // 묶음의 순서대로 목록에 놓인다
+          name: c.name,
+          ...target,
+          content: { type, blob: content, fileName: c.contentName, size: 1, autoRotate: true, sound: true, lift: false },
+          ...(user?.id ? { owner: user.id, rev: 0, dirty: true } : {}),
+        });
+        saved += 1;
+      } catch (err) {
+        console.error(err);
+        if (err?.name === 'QuotaExceededError') { notes.push(`${c.name}부터: 저장 공간이 부족해 멈춤`); break; }
+        notes.push(`${c.name}: ${err?.message ?? '저장하지 못함'}`);
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    notes.push(err?.message ?? '묶음을 읽지 못했어요.');
+  } finally {
+    busy = false;
+    $('ed-save').disabled = false;
+    $('bundle-pick').disabled = false;
+    $('ed-progress').hidden = true;
+  }
+  if (saved) {
+    back();
+    await refresh();
+    sync();
+  }
+  const more = notes.length > 2 ? ` 외 ${notes.length - 2}건` : '';
+  toast(`${saved ? `카드 ${saved}장을 가져왔어요.` : '가져온 카드가 없어요.'}${notes.length ? ` ${notes.slice(0, 2).join(' / ')}${more}` : ''}`, notes.length ? 7000 : 2800);
 });
 
 // ───────── 설정 ─────────
