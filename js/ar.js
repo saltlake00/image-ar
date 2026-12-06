@@ -5,6 +5,7 @@ import { BUILTIN } from './config.js';
 import { setCameraTuning, applyFov, lastCameraError } from './camera.js';
 import { createContent } from './content.js';
 import { mergeMinds } from './compile.js';
+import { packMind } from './pack.js';
 
 const DEG = Math.PI / 180;
 
@@ -28,7 +29,8 @@ async function prepareTargets(entries) {
     if (!res.ok) throw new Error('기본 카드 데이터를 내려받지 못했습니다.');
     buffers.push(await res.arrayBuffer());
   }
-  user.forEach((e) => buffers.push(e.card.record.mind));
+  // 계정 전용 카드는 인식 데이터를 서버에서 받아 온다
+  buffers.push(...await Promise.all(user.map((e) => (e.card.pack ? packMind(e.card) : e.card.record.mind))));
   const { buffer, counts } = mergeMinds(buffers);
   if (hasBuiltin) offset = counts.at(0);
 

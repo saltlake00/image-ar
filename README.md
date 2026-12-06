@@ -44,6 +44,7 @@ js/cards.js    기본 카드 + 사용자 카드를 한 목록으로
 js/store.js    사용자 카드 저장(IndexedDB), 설정 저장, 보낼 삭제 목록
 js/sync.js     로그인한 사용자의 카드 이름·설정을 서버와 맞추는 규칙 (화면·저장소와 분리, npm test가 돌림)
 js/compile.js  브라우저 안 타깃 컴파일, 만들어 둔 .mind 그대로 쓰기, 여러 .mind 합치기
+js/pack.js     계정 전용 카드: 허용된 계정에만 서버의 private/ 묶음을 보여 줌
 js/bundle.js   카드 묶음(zip) 읽기 (화면·저장소와 분리, npm run test:bundle이 돌림)
 js/content.js  모델, 이미지, 영상, 파인 공간(portal), 큐브 오브젝트 생성
 js/camera.js   카메라 화각·해상도·초점 보정
@@ -60,7 +61,7 @@ manifest.webmanifest  홈 화면에 추가했을 때의 이름·아이콘·세�
 3. 샘플 카드 상세에서 효과(3D 모델 / 영상 / 이미지 / 포털 / 상자)를 바꿔 볼 수 있습니다.
    주소 뒤에 `?demo=video` 처럼 붙여도 됩니다.
 
-## 카드를 넣는 두 가지 방법
+## 카드를 넣는 세 가지 방법
 
 ### 1. 앱 화면에서 추가 (개인용, 빠른 시험)
 
@@ -103,6 +104,24 @@ export const BUILTIN = {
 
 > 샘플 `card.mind`는 카드 그림과 90° 돌아간 방향으로 컴파일되어 있어서 `rotation: 90`을 넣어 두었습니다.
 > 직접 컴파일한 타깃은 보통 필요 없습니다.
+
+### 3. 계정 전용 카드 (허용한 계정에만 보이는 카드)
+
+원본을 공개하고 싶지 않은 모델은 저장소에 넣지 않고 서버의 `private/` 폴더에 둡니다. 서버가 로그인과 허용 여부를 확인한 뒤에만 파일을 내주고, 허용된 계정으로 로그인하면 그 카드가 목록에 「계정 전용 카드」로 보입니다. GitHub Pages에서는 서버가 없어 쓸 수 없습니다.
+
+1. AR 카드 공방의 「전체 만들기」에서 **인식 데이터와 모델을 모두 넣고** zip을 만든 뒤 저장소의 `private/` 폴더에 풉니다. `cards.json`에서 이미지·`.mind`·모델 가운데 하나라도 없는 카드는 목록에 나오지 않습니다.
+2. `npm run db:remote`로 DB를 맞추고 `npm run deploy`로 배포합니다. `private/`는 `.gitignore`에 있어 커밋되지 않고, 배포에는 들어갑니다. **`private/`가 있는 폴더에서 배포해야 합니다.** 없는 폴더에서 배포하면 서버의 카드 파일이 지워집니다.
+3. 보여 줄 계정이 한 번 로그인한 뒤 그 계정을 허용합니다.
+
+```text
+npx wrangler d1 execute image-ar --remote --command "UPDATE users SET pack = 1 WHERE email = '계정 이메일'"
+```
+
+- 로그인하지 않으면 401, 허용되지 않은 계정은 403입니다(`server/worker.js`, `npm test`가 확인).
+- `wrangler.jsonc`의 `run_worker_first`에서 `/private/*`를 빼면 파일이 로그인 없이 내려갑니다. 배포한 뒤 `curl -I <주소>/private/cards.json`이 401인지 확인합니다.
+- 응답은 `Cache-Control: private, no-cache`입니다. 브라우저가 쓸 때마다 서버에 확인받으므로 로그아웃하면 같은 기기에서도 바로 막힙니다.
+- 허용된 계정으로 로그인한 사람은 브라우저 개발자 도구로 모델을 꺼낼 수 있습니다. 화면에 3D로 그리려면 모델을 내려받아야 해서 막을 수 없습니다.
+- 계정 전용 카드는 고치거나 지울 수 없습니다. 바꾸려면 `private/`를 바꿔 다시 배포합니다.
 
 ## 파인 공간(portal) 효과
 

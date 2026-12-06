@@ -9,8 +9,9 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    // 이 두 경로만 Worker가 먼저 받는다. 나머지는 정적 파일이 있으면 Worker를 거치지 않는다.
-    "run_worker_first": ["/api/*", "/auth/*"]
+    // 이 경로들만 Worker가 먼저 받는다. 나머지는 정적 파일이 있으면 Worker를 거치지 않는다.
+    // /private/* 를 여기서 빼면 계정 전용 카드 파일이 로그인 없이 내려간다.
+    "run_worker_first": ["/api/*", "/auth/*", "/private/*"]
   },
   "vars": {
     // 구글 클라우드 콘솔에서 만든 OAuth 클라이언트 id. 비어 있으면 로그인이 꺼진다.

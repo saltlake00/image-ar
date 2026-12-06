@@ -9,6 +9,7 @@ import {
 } from './store.js';
 import { accountReady, onAccountChange, recheckAccount } from './account.js';
 import { syncCards, adoptCards } from './sync.js';
+import { loadPack } from './pack.js';
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
 const $ = (id) => document.getElementById(id);
@@ -159,7 +160,7 @@ function renderGrid() {
       el('span', { className: 'badge', textContent: variant.label }),
       el('div', { className: 'card-meta' },
         el('b', { textContent: card.name }),
-        el('span', { textContent: card.builtin ? '기본 카드' : ownerLabel(card.record) }),
+        el('span', { textContent: card.builtin ? '기본 카드' : card.pack ? '계정 전용 카드' : ownerLabel(card.record) }),
       ),
     );
     tile.addEventListener('click', () => openDetail(card));
@@ -177,7 +178,7 @@ function renderGrid() {
 }
 
 async function refresh() {
-  library = await loadLibrary();
+  library = await loadLibrary(await loadPack(user));
   renderGrid();
   renderSync();
 }
@@ -261,6 +262,8 @@ function setUser(next) {
   renderGrid();
   renderSync();
   sync();
+  // 계정 전용 카드는 로그인한 계정에 따라 생기거나 사라진다
+  if (user?.pack || library.some((c) => c.pack)) refresh();
 }
 accountReady.then(setUser);
 onAccountChange(setUser);
@@ -290,11 +293,11 @@ function openDetail(card) {
   $('detail-open').href = card.image;
   $('detail-preview').href = `./preview.html?card=${encodeURIComponent(card.id)}`;
   const locked = lockedCard(card.record);
-  $('detail-own').hidden = card.builtin || locked;
+  $('detail-own').hidden = card.builtin || card.pack || locked;
   const where = locked ? '다른 계정의 카드라서 그 계정으로 로그인해야 고치거나 지울 수 있어요.'
     : user && card.record?.owner ? '이름과 설정은 계정에 저장되고, 파일은 이 기기에만 있어요.'
       : '이 카드는 이 기기에만 저장되어 있어요.';
-  $('detail-note').textContent = card.builtin
+  $('detail-note').textContent = card.builtin || card.pack
     ? '카드 이미지를 다른 화면에 띄우거나 인쇄한 뒤, 스캔 시작을 눌러 비춰 보세요.'
     : `인식할 이미지를 인쇄하거나 다른 화면에 띄운 뒤 비춰 보세요. ${where}`;
 
@@ -465,7 +468,7 @@ $('ed-save').addEventListener('click', async () => {
     await putCard({
       id: rec?.id ?? newId(),
       created: rec?.created ?? Date.now(),
-      name: $('ed-name').value.trim() || `내 카드 ${library.filter((c) => !c.builtin).length + (rec ? 0 : 1)}`,
+      name: $('ed-name').value.trim() || `내 카드 ${library.filter((c) => c.record).length + (rec ? 0 : 1)}`,
       ...target,
       content: {
         type: ed.type,

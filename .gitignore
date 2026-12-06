@@ -5,3 +5,5 @@ node_modules/
 .wrangler/
 .dev.vars
 .env*
+# 계정 전용 카드 파일. 배포에는 들어가고 저장소에는 넣지 않는다 (README 「계정 전용 카드」)
+private/

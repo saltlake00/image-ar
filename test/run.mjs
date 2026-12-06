@@ -229,6 +229,9 @@ async function main() {
   fs.writeFileSync('.dev.vars.probe', 'x');
   fs.mkdirSync('.wrangler', { recursive: true });
   fs.writeFileSync('.wrangler/probe.txt', 'x');
+  // 계정 전용 파일 시험용. 진짜 묶음이 private/에 있어도 이 파일만 만들고 지운다.
+  fs.mkdirSync('private', { recursive: true });
+  fs.writeFileSync('private/__probe.txt', 'secret');
   const google = await startFakeGoogle(8799);
   const dev = spawn(`npx wrangler dev --port ${PORT} --persist-to "${STATE}" ${VARS.map((v) => `--var ${v}`).join(' ')}`, { shell: true, stdio: 'ignore' });
   try {
@@ -350,8 +353,27 @@ async function main() {
     check('B는 500행이라 새 카드 422', (await b.go('/api/cards/over', { method: 'PUT', body: card() })).status === 422);
     check('A는 영향 없음 201', (await a.go('/api/cards/c3', { method: 'PUT', body: card() })).status === 201);
 
+    console.log('계정 전용 파일');
+    {
+      const p = '/private/__probe.txt';
+      check('비로그인은 401', (await new Browser().go(p)).status === 401);
+      const u = new Browser(); await u.login();
+      check('허용되지 않은 계정은 403', (await u.go(p)).status === 403);
+      check('허용되지 않은 계정의 /api/me는 pack 0', (await u.me()).pack === 0);
+      sql('UPDATE users SET pack = 1');
+      const res = await u.go(p);
+      check('허용된 계정은 200과 내용', res.status === 200 && (await res.text()) === 'secret');
+      check('허용된 계정 응답은 쓸 때마다 서버 확인을 받음', res.headers.get('Cache-Control') === 'private, no-cache');
+      check('허용된 계정의 /api/me는 pack 1', (await u.me()).pack === 1);
+      check('없는 파일은 404', (await u.go('/private/none.txt')).status === 404);
+      check('허용된 뒤에도 비로그인은 401', (await new Browser().go(p)).status === 401);
+      check('POST는 404', (await u.go(p, { method: 'POST' })).status === 404);
+    }
+
     await syncTests(google);
   } finally {
+    fs.rmSync('private/__probe.txt', { force: true });
+    try { fs.rmdirSync('private'); } catch { /* 진짜 묶음이 들어 있으면 둔다 */ }
     google.close();
     fs.rmSync('.dev.vars.probe', { force: true });
     fs.rmSync('.wrangler/probe.txt', { force: true });

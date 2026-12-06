@@ -30,7 +30,7 @@ export function userContents(content, src) {
  * @returns {Promise<Array<{ id, name, builtin, image, rotation, target?, record?,
  *                           variants: Array<{ id, label, contents }> }>>}
  */
-export async function loadLibrary() {
+export async function loadLibrary(pack = []) {
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
 
@@ -44,6 +44,8 @@ export async function loadLibrary() {
     variants: (c.variants ?? [{ id: 'default', contents: c.contents ?? [] }])
       .map((v) => ({ ...v, label: v.label ?? typeLabel(v.contents.at(0)?.type) })),
   }));
+
+  out.push(...pack);        // 계정 전용 카드 (js/pack.js)
 
   let records = [];
   try {
