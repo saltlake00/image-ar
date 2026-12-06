@@ -15,7 +15,7 @@
   "vars": {
     // 구글 클라우드 콘솔에서 만든 OAuth 클라이언트 id. 비어 있으면 로그인이 꺼진다.
     // 비밀값은 여기 적지 않는다: npx wrangler secret put GOOGLE_CLIENT_SECRET
-    "GOOGLE_CLIENT_ID": ""
+    "GOOGLE_CLIENT_ID": "359460522087-fn6jpbu704gdpcnd62aj55bdgr1ab1n9.apps.googleusercontent.com"
   },
   "d1_databases": [
     {
