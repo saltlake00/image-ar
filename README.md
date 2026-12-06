@@ -214,4 +214,5 @@ npm test                          # 서버 시험 (약 1분, 8788·8799 포트�
 - `npm test`는 가짜 구글을 직접 띄우므로, 8799를 쓰는 다른 프로세스를 먼저 끕니다.
 - 시험 DB는 저장소 밖 임시 폴더에 만듭니다. 저장소 안에 두면 DB가 바뀔 때마다 `wrangler dev`가 다시 시작합니다.
 - 구글 클라이언트 비밀값은 저장소에 넣지 않습니다. `npx wrangler secret put GOOGLE_CLIENT_SECRET`으로 넣습니다.
+- 서버가 있는 배포 주소: https://image-ar.image-ar.workers.dev (`npm run deploy`로 올립니다. 스키마를 바꿨으면 `npm run db:remote`를 먼저 합니다)
 - 설계와 배포 순서는 위키 `gamedev/image-ar/서버-계정-작업-계획.md`에 있습니다.

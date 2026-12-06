@@ -3,6 +3,9 @@
   "name": "image-ar",
   "main": "server/worker.js",
   "compatibility_date": "2026-11-01",
+  // 주소는 https://image-ar.image-ar.workers.dev 하나만 쓴다. 판마다 생기는 미리보기 주소는 구글 로그인 리디렉션 주소와 맞지 않아 끈다.
+  "workers_dev": true,
+  "preview_urls": false,
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
