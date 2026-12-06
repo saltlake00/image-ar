@@ -6,6 +6,7 @@ import { setCameraTuning, applyFov, lastCameraError } from './camera.js';
 import { createContent } from './content.js';
 import { mergeMinds } from './compile.js';
 import { packMind } from './pack.js';
+import { startGravity, gravityUp } from './gravity.js';
 
 const DEG = Math.PI / 180;
 
@@ -59,6 +60,7 @@ export async function startSession({
     card: e.card,
     items: e.contents.map((cfg) => createContent(cfg)),
     justFound: false,
+    outliers: 0,
     pop: 1,
     scale: new THREE.Vector3(1, 1, 1),
   }));
@@ -81,6 +83,7 @@ export async function startSession({
   };
 
   try {
+    startGravity();                              // 버튼 누른 직후라 iOS 권한 창을 띄울 수 있다
     onStage('카드 준비 중…');
     targetsInfo = await prepareTargets(entries);
 
@@ -117,7 +120,11 @@ export async function startSession({
       st.holder = new THREE.Group();
       st.holder.rotation.z = st.card.rotation * DEG;
       st.smooth.add(st.holder);
-      st.items.forEach((c) => st.holder.add(c.object));
+      // orient: 카드가 서 있으면(모니터·벽) 모델을 중력 방향으로 세운다. 누워 있으면 그대로
+      st.orient = new THREE.Group();
+      st.standing = false;
+      st.holder.add(st.orient);
+      st.items.forEach((c) => st.orient.add(c.object));
 
       st.anchor.onTargetFound = () => {
         st.justFound = true;
@@ -159,6 +166,25 @@ export async function startSession({
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const follow = tracking.follow;
+    const upCam = new THREE.Vector3();
+    const upLocal = new THREE.Vector3();
+    const want = new THREE.Quaternion();
+    const basis = new THREE.Matrix4();
+    const ex = new THREE.Vector3(), ey = new THREE.Vector3(0, 0, -1), ez = new THREE.Vector3();
+    // 카드 위 좌표로 본 "위쪽"에 맞춰 orient 목표 회전을 정한다
+    const orientFor = (st, qa) => {
+      const g = gravityUp();
+      if (g) upCam.set(g[0], g[1], g[2]); else upCam.set(0, 1, 0);
+      upLocal.copy(upCam).applyQuaternion(qa.clone().invert());    // 앵커(카드) 좌표로
+      upLocal.applyAxisAngle(ez.set(0, 0, 1), -st.card.rotation * DEG); // holder 좌표로
+      const n = Math.abs(upLocal.z);
+      if (st.standing ? n > 0.75 : n < 0.55) st.standing = !st.standing; // 경계에서 깜빡이지 않게
+      if (!st.standing) return want.identity();
+      // 모델 위(원래 holder Z) → 카드 면 위 방향의 "위", 모델 앞(원래 -Y) → 카드 바깥(+Z)
+      ez.set(upLocal.x, upLocal.y, 0).normalize();
+      ex.set(ez.y, -ez.x, 0);
+      return want.setFromRotationMatrix(basis.makeBasis(ex, ey, ez));
+    };
     const clock = new THREE.Clock();
     let afterRender = null;
 
@@ -166,6 +192,16 @@ export async function startSession({
       for (const st of states) {
         if (!st.anchor.group.visible) continue;
         st.anchor.group.matrix.decompose(p, q, s);
+        // 한두 프레임만 크게 튀는 값은 버린다 (모니터 반사·흐림에서 잘못 맞춘 자세)
+        if (!st.justFound && st.smooth.visible) {
+          const jump = p.distanceTo(st.smooth.position) > 0.35 * st.scale.x   // 카드 폭의 35%
+            || q.angleTo(st.smooth.quaternion) > 0.5;
+          if (jump && ++st.outliers < 4) continue;
+        }
+        st.outliers = 0;
+        orientFor(st, q);
+        if (st.justFound) st.orient.quaternion.copy(want);
+        else st.orient.quaternion.slerp(want, 1 - Math.exp(-8 * dt));
         if (st.justFound || !follow) {
           st.smooth.position.copy(p);
           st.smooth.quaternion.copy(q);
