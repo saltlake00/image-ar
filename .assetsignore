@@ -1,0 +1,16 @@
+# 브라우저로 내려가면 안 되는 것 (서버 코드·설정·시험)
+server/
+test/
+node_modules/
+.wrangler/
+.claude/
+.git/
+.gitignore
+.assetsignore
+.dev.vars*
+.env*
+package.json
+package-lock.json
+wrangler.jsonc
+README.md
+AGENTS.md

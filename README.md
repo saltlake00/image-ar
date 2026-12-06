@@ -196,3 +196,22 @@ python -m http.server 8000
 | 4. 요금제 | 무료(카드 수·용량 제한) / 유료(용량, 워터마크 제거, 통계) + 결제 |
 
 `js/store.js`가 저장소를 한 곳에 모아 두었으므로, 1단계는 이 파일의 구현을 서버 호출로 바꾸는 것부터 시작하면 됩니다.
+
+## 서버 (Cloudflare Workers + D1)
+
+구글 로그인과 계정별 카드 목록을 위한 서버 코드가 `server/`에 있습니다. GitHub Pages에서는 서버가 없으므로 로그인 버튼이 보이지 않고 앱은 그대로 동작합니다.
+
+```text
+npm install                       # wrangler 설치
+cp .dev.vars.example .dev.vars    # 로컬 시험용 변수 (가짜 구글)
+npm run db:local                  # 로컬 DB 만들기 (wrangler dev가 자동으로 하지 않음)
+node test/fake-google.mjs         # 가짜 구글 (8799)
+npm run dev                       # http://localhost:8787
+npm test                          # 서버 시험 (약 1분, 8788·8799 포트를 씀)
+```
+
+- 브라우저로 내려가면 안 되는 파일은 `.assetsignore`에 적습니다. 저장소 루트에 새 파일·폴더를 만들면 여기에 넣을지 먼저 정합니다. `.gitignore`와는 별개입니다.
+- `npm test`는 가짜 구글을 직접 띄우므로, 8799를 쓰는 다른 프로세스를 먼저 끕니다.
+- 시험 DB는 저장소 밖 임시 폴더에 만듭니다. 저장소 안에 두면 DB가 바뀔 때마다 `wrangler dev`가 다시 시작합니다.
+- 구글 클라이언트 비밀값은 저장소에 넣지 않습니다. `npx wrangler secret put GOOGLE_CLIENT_SECRET`으로 넣습니다.
+- 설계와 배포 순서는 위키 `gamedev/image-ar/서버-계정-작업-계획.md`에 있습니다.

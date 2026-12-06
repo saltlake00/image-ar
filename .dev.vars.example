@@ -1,0 +1,5 @@
+# 로컬 시험용. .dev.vars 로 복사해서 쓴다 (.dev.vars 는 커밋하지 않는다).
+# 가짜 구글 서버(test/fake-google.mjs)를 가리킨다. 배포 설정에는 TEST_GOOGLE_BASE를 넣지 않는다.
+GOOGLE_CLIENT_ID=test-client
+GOOGLE_CLIENT_SECRET=test-secret
+TEST_GOOGLE_BASE=http://127.0.0.1:8799

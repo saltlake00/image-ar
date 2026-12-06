@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "image-ar",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    // 이 두 경로만 Worker가 먼저 받는다. 나머지는 정적 파일이 있으면 Worker를 거치지 않는다.
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "vars": {
+    // 구글 클라우드 콘솔에서 만든 OAuth 클라이언트 id. 비어 있으면 로그인이 꺼진다.
+    // 비밀값은 여기 적지 않는다: npx wrangler secret put GOOGLE_CLIENT_SECRET
+    "GOOGLE_CLIENT_ID": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "image-ar",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "server/migrations"
+    }
+  ]
+}

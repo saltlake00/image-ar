@@ -33,6 +33,8 @@
       <div class="wrap">
         <header class="top">
           <div class="brand"><span class="mark" aria-hidden="true"></span><span id="app-name">AR 카드</span></div>
+          <!-- 계정: 서버가 있는 배포에서만 js/account.js가 채워서 보여 줌 -->
+          <div id="account" class="account" hidden></div>
           <button id="open-settings" class="icon-btn" aria-label="설정">
             <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
           </button>
@@ -234,5 +236,6 @@
 
   <div id="toast" class="toast" hidden></div>
   <script type="module" src="./js/main.js"></script>
+  <script type="module" src="js/account.js"></script>
 </body>
 </html>
