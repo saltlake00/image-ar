@@ -4,14 +4,18 @@ import {
   trackingFor, cameraFor, MAX_RECORD_SECONDS,
 } from './config.js';
 import { loadLibrary, activeVariant, typeLabel } from './cards.js';
-import { loadSettings, saveSettings, putCard, deleteCard, newId } from './store.js';
+import {
+  loadSettings, saveSettings, listCards, getCard, putCard, deleteCard, updateCard, loadDeletes, saveDeletes, newId,
+} from './store.js';
+import { accountReady, onAccountChange, recheckAccount } from './account.js';
+import { syncCards, adoptCards } from './sync.js';
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
 const $ = (id) => document.getElementById(id);
 
 // 배포 직후에는 브라우저에 남아 있던 예전 index.html 과 새 스크립트가 섞일 수 있다.
 // 그러면 화면 요소가 없어 아무것도 동작하지 않으므로, 한 번만 새로 받아 온다.
-if (!$('grid') || !$('ar')) {
+if (!$('grid') || !$('ar') || !$('remote')) {
   const url = new URL(location.href);
   if (!url.searchParams.has('fresh')) {
     url.searchParams.set('fresh', Date.now());
@@ -155,7 +159,7 @@ function renderGrid() {
       el('span', { className: 'badge', textContent: variant.label }),
       el('div', { className: 'card-meta' },
         el('b', { textContent: card.name }),
-        el('span', { textContent: card.builtin ? '기본 카드' : '내가 추가한 카드' }),
+        el('span', { textContent: card.builtin ? '기본 카드' : ownerLabel(card.record) }),
       ),
     );
     tile.addEventListener('click', () => openDetail(card));
@@ -175,7 +179,107 @@ function renderGrid() {
 async function refresh() {
   library = await loadLibrary();
   renderGrid();
+  renderSync();
 }
+
+// ───────── 계정과 카드 맞추기 ─────────
+// 로그인했을 때만 움직인다. 서버가 없는 곳에서는 user가 늘 null이라 아무 요청도 나가지 않는다.
+let user = null;
+let remoteOnly = [];
+let waiting = 0;
+let syncing = false;
+let syncAgain = false;
+const cardStore = { listCards, getCard, putCard, deleteCard, updateCard, loadDeletes, saveDeletes, newId };
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* 본문 없음 */ }
+  return { status: res.status, body: data };
+}
+
+// 다른 계정이 주인인 카드는 그 계정으로 로그인하지 않은 동안 고치거나 지우지 않는다.
+const lockedCard = (record) => !!(user && record?.owner && record.owner !== user.id);
+function ownerLabel(record) {
+  if (!user) return '내가 추가한 카드';
+  if (!record.owner) return '이 기기에만 있음';
+  return record.owner === user.id ? '내 계정 카드' : '다른 계정 카드';
+}
+const looseCards = () => library.filter((c) => c.record && !c.record.owner);
+const askKey = () => `ar-cards-ask-later:${user.id}`;
+function askedLater() {
+  try { return sessionStorage.getItem(askKey()) === '1'; } catch { return false; }
+}
+
+function renderSync() {
+  const loose = user ? looseCards().length : 0;
+  $('sync-ask').hidden = !loose || askedLater();
+  $('sync-ask-text').textContent = `이 기기의 카드 ${loose}장을 이 계정에 넣을까요?`;
+  $('sync-wait').hidden = !user || !waiting || syncing;
+  $('sync-wait-text').textContent = `서버에 보내지 못한 변경이 ${waiting}건 있어요.`;
+  $('remote').hidden = !user || !remoteOnly.length;
+  $('remote-count').textContent = `${remoteOnly.length}장`;
+  $('remote-list').replaceChildren(...remoteOnly.map((c) => el('li', { textContent: c.name })));
+  $('foot').textContent = user
+    ? '카드의 이름과 설정은 계정에 저장되고, 파일은 이 기기의 브라우저에만 있어요.'
+    : '직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.';
+}
+
+async function sync() {
+  if (!user) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    do {
+      syncAgain = false;
+      const who = user;
+      const r = await syncCards({ user: who, store: cardStore, api });
+      if (user !== who) break;                       // 그사이 로그아웃했거나 계정이 바뀌었다
+      if (!r.auth) { syncing = false; await recheckAccount(); return; }
+      if (r.remoteOnly) remoteOnly = r.remoteOnly;
+      waiting = r.waiting;
+      if (r.changed) await refresh();
+      if (r.orphaned.length) toast(`'${r.orphaned.at(0)}' 카드는 다른 기기에서 지워져 계정에서 빠졌어요. 이 기기에는 남아 있어요.`, 5000);
+      else if (r.overwritten.length) toast(`'${r.overwritten.at(0)}' 카드는 다른 기기에서 먼저 고쳐서 그쪽 내용으로 맞췄어요.`, 5000);
+    } while (syncAgain && user);
+  } catch (e) {
+    console.warn('카드를 서버와 맞추지 못했습니다:', e);
+  } finally {
+    syncing = false;
+    renderSync();
+  }
+}
+
+function setUser(next) {
+  user = next ?? null;
+  remoteOnly = [];
+  waiting = 0;
+  renderGrid();
+  renderSync();
+  sync();
+}
+accountReady.then(setUser);
+onAccountChange(setUser);
+
+$('sync-ask-yes').addEventListener('click', async () => {
+  $('sync-ask').hidden = true;
+  await adoptCards({ user, store: cardStore });
+  await refresh();
+  sync();
+});
+$('sync-ask-no').addEventListener('click', () => {
+  try { sessionStorage.setItem(askKey(), '1'); } catch { /* 저장이 안 되면 다음에 다시 묻는다 */ }
+  renderSync();
+});
+$('sync-retry').addEventListener('click', sync);
+// 다시 연결됐거나 화면으로 돌아왔을 때 맞춘다. AR 중에는 목록을 다시 그리면 쓰던 파일 주소가 끊기므로 하지 않는다.
+const syncIfIdle = () => { if ($('ar').hidden && document.visibilityState === 'visible') sync(); };
+window.addEventListener('online', syncIfIdle);
+document.addEventListener('visibilitychange', syncIfIdle);
 
 // ───────── 카드 상세 ─────────
 let detailCard = null;
@@ -185,10 +289,14 @@ function openDetail(card) {
   $('detail-name').textContent = card.name;
   $('detail-open').href = card.image;
   $('detail-preview').href = `./preview.html?card=${encodeURIComponent(card.id)}`;
-  $('detail-own').hidden = card.builtin;
+  const locked = lockedCard(card.record);
+  $('detail-own').hidden = card.builtin || locked;
+  const where = locked ? '다른 계정의 카드라서 그 계정으로 로그인해야 고치거나 지울 수 있어요.'
+    : user && card.record?.owner ? '이름과 설정은 계정에 저장되고, 파일은 이 기기에만 있어요.'
+      : '이 카드는 이 기기에만 저장되어 있어요.';
   $('detail-note').textContent = card.builtin
     ? '카드 이미지를 다른 화면에 띄우거나 인쇄한 뒤, 스캔 시작을 눌러 비춰 보세요.'
-    : '인식할 이미지를 인쇄하거나 다른 화면에 띄운 뒤 비춰 보세요. 이 카드는 이 기기에만 저장되어 있어요.';
+    : `인식할 이미지를 인쇄하거나 다른 화면에 띄운 뒤 비춰 보세요. ${where}`;
 
   const paint = () => {
     const current = activeVariant(card, settings);
@@ -234,10 +342,14 @@ $('detail-open').addEventListener('click', async (e) => {
 $('detail-edit').addEventListener('click', () => { $('sheet-card').hidden = true; openEditor(detailCard.record, true); });
 $('detail-delete').addEventListener('click', async () => {
   if (!confirm(`'${detailCard.name}' 카드를 삭제할까요? 되돌릴 수 없어요.`)) return;
+  // 계정에 있던 카드는 서버가 받았다고 답할 때까지 「보낼 삭제」에 남긴다.
+  const cur = await getCard(detailCard.id);
+  if (cur?.owner) saveDeletes([...loadDeletes().filter((d) => d.id !== cur.id), { id: cur.id, owner: cur.owner, rev: cur.rev ?? 0 }]);
   await deleteCard(detailCard.id);
   back();
   await refresh();
   toast('카드를 삭제했어요');
+  sync();
 });
 
 // ───────── 카드 추가·수정 ─────────
@@ -345,6 +457,10 @@ $('ed-save').addEventListener('click', async () => {
       rating = rateTarget(target.points, target.features);
     }
     const blob = ed.contentFile ?? rec.content.blob;
+    // 편집 화면을 연 사이 맞추기가 rev를 바꿨을 수 있으므로 계정 표시는 지금 저장된 값에서 읽는다.
+    const cur = rec ? await getCard(rec.id) : null;
+    if (rec && !cur) throw new Error('카드가 그사이 바뀌었어요. 목록에서 다시 열어 주세요.');
+    const owner = rec ? cur.owner : user?.id;
     await putCard({
       id: rec?.id ?? newId(),
       created: rec?.created ?? Date.now(),
@@ -359,10 +475,12 @@ $('ed-save').addEventListener('click', async () => {
         sound: $('ed-sound').checked,
         lift: $('ed-lift').checked,
       },
+      ...(owner ? { owner, rev: cur?.rev ?? 0, dirty: true } : {}),
     });
     busy = false;
     back();
     await refresh();
+    sync();
     toast(rating ? `저장했어요 · ${rating.text}` : '저장했어요', rating?.level === 'good' ? 2800 : 4500);
   } catch (e) {
     console.error(e);

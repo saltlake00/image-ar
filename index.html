@@ -65,7 +65,26 @@
             <h2>내 카드</h2>
             <span id="card-count" class="count"></span>
           </div>
+          <!-- 계정 맞추기: 로그인했을 때만 js/main.js가 채워서 보여 줌 -->
+          <div id="sync-ask" class="sync-bar" hidden>
+            <p id="sync-ask-text"></p>
+            <button id="sync-ask-yes" class="account-btn" type="button">넣기</button>
+            <button id="sync-ask-no" class="account-btn" type="button">나중에</button>
+          </div>
+          <div id="sync-wait" class="sync-bar" hidden>
+            <p id="sync-wait-text"></p>
+            <button id="sync-retry" class="account-btn" type="button">다시 시도</button>
+          </div>
           <div id="grid" class="grid"></div>
+        </section>
+
+        <section id="remote" class="remote" hidden>
+          <div class="sec-head">
+            <h2>다른 기기에 있는 카드</h2>
+            <span id="remote-count" class="count"></span>
+          </div>
+          <p class="remote-note">이름과 설정만 계정에 있어요. 파일은 카드를 추가한 기기에 있어서 여기서는 열 수 없어요.</p>
+          <ul id="remote-list"></ul>
         </section>
 
         <section class="how">
@@ -77,7 +96,7 @@
           </ol>
         </section>
 
-        <p class="foot">직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.</p>
+        <p id="foot" class="foot">직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.</p>
       </div>
     </div>
 

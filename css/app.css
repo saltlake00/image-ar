@@ -380,3 +380,13 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
 }
 .account-btn:active { background: var(--surface-2); }
 .account-btn:disabled { opacity: .5; }
+
+/* 계정 맞추기 */
+.sync-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); }
+.sync-bar[hidden] { display: none; }
+.sync-bar p { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.5; }
+.sync-bar .account-btn { flex: none; }
+.remote { margin-top: 38px; }
+.remote-note { margin: -6px 0 12px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.remote ul { list-style: none; padding: 0; display: grid; gap: 2px; border-radius: var(--radius); overflow: hidden; }
+.remote li { background: var(--surface); padding: 12px 16px; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
