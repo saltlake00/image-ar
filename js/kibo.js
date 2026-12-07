@@ -81,6 +81,14 @@ export function wireKibo(k) {
   return out;
 }
 
+// 능력치 등급으로 매기는 별(1~5). SS 4, S 3, A 2, B 1점을 더해 5점마다 별 하나.
+const GRADE_POINT = { SS: 4, S: 3, A: 2, B: 1 };
+export function kiboStars(k) {
+  const sum = (k?.stats ?? []).reduce((s, x) => s + (GRADE_POINT[x?.grade] ?? 0), 0);
+  return Math.min(5, 1 + Math.floor(sum / 5));
+}
+export const starText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
 /** 같은 키보를 두 번 넣었는지 가리는 열쇠. 이름·레벨·전투력·능력치 값이 모두 같으면 같은 줄로 본다. */
 export const kiboKey = (k) => [k.name, k.level, k.power, ...(k.stats ?? []).map((s) => s.value)]
   .map((v) => String(v ?? '').replace(/\s+/g, '')).join('|');

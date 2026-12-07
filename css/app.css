@@ -495,3 +495,4 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
 @media (prefers-reduced-motion: reduce) {
   .holo-card, .discover, .holo-view { animation: none; }
 }
+.dex-cell .stars { position: absolute; left: 10px; bottom: 52px; font-size: 11px; letter-spacing: -1px; color: #ffe28a; text-shadow: 0 1px 3px rgba(0,0,0,.8); }

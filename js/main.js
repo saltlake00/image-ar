@@ -10,7 +10,8 @@ import {
 import { accountReady, onAccountChange, recheckAccount } from './account.js';
 import { syncCards, adoptCards } from './sync.js';
 import { loadPack } from './pack.js';
-import { dexEntries, loadSeen, markSeen } from './dex.js';
+import { dexEntries, loadSeen, markSeen, speciesOf } from './dex.js';
+import { kiboStars, starText } from './kibo.js';
 import { openHolo } from './holo.js';
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
@@ -180,6 +181,8 @@ function renderGrid() {
   renderDex();
 }
 
+const STAMP_OPTIONS = { on: { label: '넣기' }, off: { label: '빼기' } };
+
 // ───────── 키보 도감 ─────────
 // 계정 전용 카드(종류)마다 「본 적 없음 → 스캔함 → 내 카드 있음」. 규칙은 js/dex.js
 const packSpecies = () => library.filter((c) => c.pack);
@@ -201,6 +204,7 @@ function renderDex() {
       el('b', { textContent: e.card.name }),
     );
     if (lv) cell.append(el('span', { className: 'lv', textContent: `Lv.${lv}` }));
+    if (e.best) cell.append(el('span', { className: 'stars', textContent: '★'.repeat(kiboStars(e.best.record.kibo)) }));
     cell.addEventListener('click', () => openDetail(e.best ?? e.card));
     return cell;
   }));
@@ -365,7 +369,7 @@ $('detail-zoom').addEventListener('click', () => {
   const card = detailCard;
   if (!card) return;
   const k = card.record?.kibo;
-  const sub = k ? [k.level && `Lv.${k.level}`, k.power && `전투력 ${Number(k.power.replace(/\D/g, '')).toLocaleString('en-US')}`].filter(Boolean).join(' · ')
+  const sub = k ? [starText(kiboStars(k)), k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ')
     : card.pack ? '계정 전용 카드' : card.builtin ? '기본 카드' : '';
   const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k });
   pushLayer(close);
@@ -771,6 +775,7 @@ $('open-settings').addEventListener('click', () => {
     saveSettings(settings);
   });
   $('set-tracking-hint').textContent = TRACKING_PRESETS[settings.tracking]?.hint ?? '';
+  segment($('set-stamp'), STAMP_OPTIONS, settings.stamp ?? 'on', (id) => { settings.stamp = id; saveSettings(settings); });
   segment($('set-camera'), CAMERA_OPTIONS, settings.camera, (id, o) => {
     settings.camera = id;
     $('set-camera-hint').textContent = o.hint;
@@ -812,7 +817,25 @@ function discover(card) {
   }, 2600);
 }
 
+// 사진·영상에 넣는 카드 정보 띠 (설정에서 끌 수 있음)
+let targetCard = null;
+const powerText = (k) => k?.power && `전투력 ${Number(String(k.power).replace(/\D/g, '')).toLocaleString('en-US')}`;
+function stampFor(card) {
+  if (!card || settings.stamp === 'off') return null;
+  const sp = speciesOf(card, packSpecies());
+  const no = sp?.number != null ? `No.${String(sp.number).padStart(2, '0')} ` : '';
+  const k = card.record?.kibo;
+  if (k) {
+    return { tag: `${no}${sp?.name ?? '키보'} · ${starText(kiboStars(k))}`, title: k.name,
+      sub: [k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ') };
+  }
+  if (sp) return { tag: `${no}키보 도감`, title: card.name, sub: APP.name };
+  return { tag: APP.name, title: card.name };
+}
+const currentStamp = () => stampFor(targetCard);
+
 function setTarget(card) {
+  targetCard = card;
   if (card) discover(card);
   $('scan').classList.toggle('off', !!card);
   $('ar-pill').hidden = !card || !!recording;
@@ -943,7 +966,7 @@ async function takePhoto() {
   try {
     // 화면은 누른 순간 바로 찍히고(동기), 파일로 만드는 데만 시간이 걸린다.
     // 그래서 반응(번쩍임·진동)은 기다리지 않고 먼저 준다.
-    const pending = captureFrame(session.container, session.renderNow);
+    const pending = captureFrame(session.container, session.renderNow, currentStamp());
     navigator.vibrate?.(12);                       // 소리 대신 짧은 진동 (안드로이드)
     $('flash').classList.add('on');
     requestAnimationFrame(() => requestAnimationFrame(() => $('flash').classList.remove('on')));
@@ -961,7 +984,7 @@ async function takePhoto() {
 function beginRecording() {
   let rec;
   try {
-    rec = startRecording(session.container, session.media);
+    rec = startRecording(session.container, session.media, currentStamp);
   } catch (e) {
     console.error(e);
     toast(e.message);

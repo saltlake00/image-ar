@@ -1,6 +1,6 @@
 // 내 키보 넣기(js/kibo.js)의 표 읽기·종류 찾기 시험. 서버 없이 돈다.
 // 실행: npm run test:kibo
-import { COLUMNS, parseKiboTable, findSpecies, planKiboCards, kiboKey } from '../js/kibo.js';
+import { COLUMNS, parseKiboTable, findSpecies, planKiboCards, kiboKey, kiboStars, starText } from '../js/kibo.js';
 
 let pass = 0;
 const fails = [];
@@ -45,6 +45,11 @@ const dup = planKiboCards(parseKiboTable(`${ROW}\n${ROW}`), pack);
 check('표 안에서 겹친 줄은 한 장만', dup.jobs.length === 1 && dup.skipped.length === 1);
 const lvUp = parseKiboTable(ROW.replace('\t70\t', '\t71\t'))[0];
 check('레벨이 다르면 다른 카드', kiboKey(lvUp) !== kiboKey(three[0]) && planKiboCards([lvUp], pack, [three[0]]).jobs.length === 1);
+
+// 별: SS 4, S 3, A 2, B 1점, 5점마다 하나
+check('팬텀플라이 줄은 별 3개', kiboStars(three[0]) === 3 && starText(3) === '★★★☆☆');
+check('등급이 없으면 별 1개', kiboStars({ stats: [] }) === 1 && kiboStars(null) === 1);
+check('모두 SS면 별 5개', kiboStars({ stats: Array(6).fill({ grade: 'SS' }) }) === 5);
 
 console.log(`\n${pass} 통과, ${fails.length} 실패`);
 process.exit(fails.length ? 1 : 0);

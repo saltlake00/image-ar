@@ -1,8 +1,49 @@
 // 무음 촬영·녹화: OS 화면 캡처 대신, 카메라 영상 + AR 렌더 결과를 페이지가 직접 합성
 // (OS 캡처가 아니므로 국내 폰의 강제 촬영음이 나지 않음)
 
+// 사진·영상 왼쪽 아래에 붙이는 카드 정보 띠. stamp = { tag, title, sub } (없으면 그리지 않음)
+const STAMP_FONT = '"Pretendard Variable", Pretendard, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+function drawStamp(ctx, w, h, stamp) {
+  if (!stamp?.title) return;
+  const u = Math.min(w, h) / 390;              // 폰 세로 화면 폭 390px 기준 크기
+  const pad = 14 * u, x = 16 * u;
+  const lines = [
+    stamp.tag && { text: stamp.tag, size: 11.5 * u, weight: 800, holo: true },
+    { text: stamp.title, size: 19 * u, weight: 800 },
+    stamp.sub && { text: stamp.sub, size: 12.5 * u, weight: 600, color: 'rgba(255,255,255,.75)' },
+  ].filter(Boolean);
+  let bw = 0;
+  for (const l of lines) {
+    ctx.font = `${l.weight} ${l.size}px ${STAMP_FONT}`;
+    bw = Math.max(bw, ctx.measureText(l.text).width);
+  }
+  const lh = (l) => l.size * 1.35;
+  const bh = lines.reduce((s, l) => s + lh(l), 0) + pad * 1.6;
+  bw = Math.min(bw + pad * 2, w - x * 2);
+  const y = h - bh - 128 * u;                  // 촬영 버튼 위쪽
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, 14 * u); else ctx.rect(x, y, bw, bh);
+  ctx.fillStyle = 'rgba(12, 11, 20, .62)';
+  ctx.fill();
+  const holo = ctx.createLinearGradient(x, y, x + bw, y + bh);
+  [['#8ef3ff', 0], ['#b9a7ff', 0.38], ['#ffb1e1', 0.7], ['#ffe7a3', 1]].forEach(([col, at]) => holo.addColorStop(at, col));
+  ctx.lineWidth = 1.5 * u;
+  ctx.strokeStyle = holo;
+  ctx.stroke();
+  ctx.textBaseline = 'top';
+  let ty = y + pad * 0.8;
+  for (const l of lines) {
+    ctx.font = `${l.weight} ${l.size}px ${STAMP_FONT}`;
+    ctx.fillStyle = l.holo ? holo : l.color ?? '#fff';
+    ctx.fillText(l.text, x + pad, ty, bw - pad * 2);
+    ty += lh(l);
+  }
+  ctx.restore();
+}
+
 // 카메라 영상과 3D 캔버스를 화면에 보이는 그대로 ctx 에 그림 (좌표 단위 = CSS px)
-function composite(ctx, container, w, h) {
+function composite(ctx, container, w, h, stamp = null) {
   const video = container.querySelector('video');
   if (video && video.videoWidth) {
     // MindAR가 화면을 꽉 채우도록 잡아둔 위치·크기 그대로
@@ -15,6 +56,7 @@ function composite(ctx, container, w, h) {
   for (const canvas of container.querySelectorAll('canvas')) {
     ctx.drawImage(canvas, 0, 0, w, h);
   }
+  drawStamp(ctx, w, h, typeof stamp === 'function' ? stamp() : stamp);
 }
 
 /**
@@ -22,9 +64,10 @@ function composite(ctx, container, w, h) {
  * @param {HTMLElement} container  MindAR 컨테이너 (video + canvas 가 들어 있음)
  * @param {() => void} renderNow   합성 직전에 3D 화면을 한 번 그려주는 함수
  *                                 (렌더 직후 같은 작업 안에서 복사해야 캔버스가 비어 있지 않음)
+ * @param {object|(() => object)|null} stamp  왼쪽 아래 카드 정보 띠 { tag, title, sub }
  * @returns {Promise<Blob>}
  */
-export async function captureFrame(container, renderNow) {
+export async function captureFrame(container, renderNow, stamp = null) {
   const w = container.clientWidth;
   const h = container.clientHeight;
   // 2배까지만: 카메라 영상(보통 640×480~1280×720)보다 크게 뽑아 봐야 선명해지지 않고 저장만 느려짐
@@ -36,7 +79,7 @@ export async function captureFrame(container, renderNow) {
   const ctx = out.getContext('2d');
   ctx.scale(dpr, dpr);
   renderNow();
-  composite(ctx, container, w, h);
+  composite(ctx, container, w, h, stamp);
 
   return new Promise((resolve, reject) =>
     out.toBlob((b) => (b ? resolve(b) : reject(new Error('이미지 생성 실패'))), 'image/jpeg', 0.92));
@@ -87,7 +130,7 @@ function audioTracksFor(elements) {
  * @param {HTMLMediaElement[]} audioElements  소리를 함께 담을 콘텐츠 영상들
  * @returns {{ draw(): void, stop(): Promise<{ blob: Blob, ext: string }> }}
  */
-export function startRecording(container, audioElements = []) {
+export function startRecording(container, audioElements = [], stamp = null) {
   const mime = pickMime();
   if (!mime) throw new Error('이 브라우저는 녹화를 지원하지 않습니다.');
 
@@ -112,7 +155,7 @@ export function startRecording(container, audioElements = []) {
 
   return {
     draw() {
-      if (recorder.state === 'recording') composite(ctx, container, w, h);
+      if (recorder.state === 'recording') composite(ctx, container, w, h, stamp);
     },
     stop() {
       return new Promise((resolve, reject) => {
