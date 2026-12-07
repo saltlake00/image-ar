@@ -2,6 +2,7 @@
 // (AR 페이지와 PC 미리보기 페이지가 함께 사용)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { drawKiboPanel } from './kibo.js';
 
 const DEG = Math.PI / 180;
 const gltfLoader = new GLTFLoader();
@@ -29,6 +30,7 @@ export function createContent(cfg) {
   else if (cfg.type === 'video') buildVideo(cfg, size, root, content);
   else if (cfg.type === 'portal') buildPortal(cfg, size, root, content);
   else if (cfg.type === 'cubes') buildCubes(cfg, size, root, content);
+  else if (cfg.type === 'kiboPanel') buildKiboPanel(cfg, size, root, content);
   else console.warn('알 수 없는 type:', cfg.type);
 
   return content;
@@ -68,6 +70,45 @@ function buildModel(cfg, size, root, content) {
   };
 }
 
+// 내 키보 카드의 능력치 패널. 카드 위쪽 가장자리 바로 바깥, 카드 면 위에 눕혀 둔다.
+// 카드가 서 있어도 모델처럼 중력 방향으로 세우지 않는다(cfg.fixed → js/ar.js가 holder에 바로 붙임).
+//   cfg.kibo   js/kibo.js parseKiboTable 한 줄
+//   cfg.aspect 카드 세로/가로 (기본 1000/700)
+//   size       패널 가로폭 (카드 가로폭 = 1)
+function buildKiboPanel(cfg, size, root, content) {
+  content.fixed = true;
+  const canvas = drawKiboPanel(cfg.kibo, 2);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  // 글꼴(Pretendard)이 늦게 오면 다시 그린다
+  document.fonts?.ready?.then(() => {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(drawKiboPanel(cfg.kibo, 2), 0, 0);
+    tex.needsUpdate = true;
+  });
+  const h = size * (canvas.height / canvas.width);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.renderOrder = 5;
+  mesh.position.set(0, (cfg.aspect ?? 1000 / 700) / 2 + h / 2 + (cfg.gap ?? 0.03), 0.005);
+  root.add(mesh);
+
+  // 인식되면 아래에서 위로 살짝 펼쳐지며 나타난다
+  let t = 1;
+  content.onFound = () => { t = 0; };
+  content.update = (dt) => {
+    if (t >= 1) return;
+    t = Math.min(1, t + dt * 3);
+    const e = 1 - (1 - t) ** 3;
+    mesh.scale.set(1, Math.max(e, 0.001), 1);
+    mesh.position.z = 0.005 + (1 - e) * 0.05;
+  };
+  content.dispose = () => { tex.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); };
+}
 function buildImage(cfg, size, root, content) {
   content.ready = texLoader.loadAsync(cfg.src).then((tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;

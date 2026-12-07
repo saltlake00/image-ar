@@ -124,7 +124,7 @@ export async function startSession({
       st.orient = new THREE.Group();
       st.standing = false;
       st.holder.add(st.orient);
-      st.items.forEach((c) => st.orient.add(c.object));
+      st.items.forEach((c) => (c.fixed ? st.holder : st.orient).add(c.object));
 
       st.anchor.onTargetFound = () => {
         st.justFound = true;

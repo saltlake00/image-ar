@@ -57,6 +57,30 @@ export function findSpecies(name, cards) {
   return best;
 }
 
+/**
+ * 계정에 올릴 키보 한 줄. 서버 검증(server/cards.js cleanKibo)과 같은 한도로 자른다. 쓸 수 없으면 null.
+ * 다른 기기는 이 값과 계정 전용 카드로 그림·인식 데이터를 다시 만든다(js/main.js rebuildKibo).
+ */
+export function wireKibo(k) {
+  if (!k || typeof k !== 'object') return null;
+  const str = (v, n) => String(v ?? '').trim().slice(0, n);
+  const name = str(k.name, 60);
+  if (!name) return null;
+  const out = {
+    name,
+    power: str(k.power, 20),
+    level: str(k.level, 20),
+    tags: (Array.isArray(k.tags) ? k.tags : []).slice(0, 10).map((t) => str(t, 30)).filter(Boolean),
+    stats: (Array.isArray(k.stats) ? k.stats : []).slice(0, 6)
+      .map((s) => ({ label: str(s?.label, 10), value: str(s?.value, 20), grade: str(s?.grade, 4) }))
+      .filter((s) => s.label && s.value),
+    skill: str(k.skill, 60),
+    traits: (Array.isArray(k.traits) ? k.traits : []).slice(0, 4).map((t) => str(t, 60)).filter(Boolean),
+  };
+  if (typeof k.aspect === 'number' && k.aspect >= 0.2 && k.aspect <= 5) out.aspect = k.aspect;
+  return out;
+}
+
 /** 같은 키보를 두 번 넣었는지 가리는 열쇠. 이름·레벨·전투력·능력치 값이 모두 같으면 같은 줄로 본다. */
 export const kiboKey = (k) => [k.name, k.level, k.power, ...(k.stats ?? []).map((s) => s.value)]
   .map((v) => String(v ?? '').replace(/\s+/g, '')).join('|');
@@ -119,9 +143,31 @@ export function drawKiboCard(image, kibo) {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   ctx.scale(canvas.width / 700, canvas.width / 700);
-  ctx.textBaseline = 'middle';
+  drawPanel(ctx, kibo, 44, 132);
+  return canvas;
+}
 
-  const X = 44, Y = 132, W = 612, H = 362;
+// 능력치 칸 크기(700 폭 카드 기준 좌표)
+export const PANEL = { W: 612, H: 362 };
+
+/**
+ * 능력치 칸만 그린 그림. AR에서 모델 옆에 띄우는 패널(js/content.js kiboPanel)이 쓴다.
+ * 가장자리는 투명하다. @param {number} scale  해상도 배율
+ */
+export function drawKiboPanel(kibo, scale = 2) {
+  const pad = 6;
+  const canvas = document.createElement('canvas');
+  canvas.width = (PANEL.W + pad * 2) * scale;
+  canvas.height = (PANEL.H + pad * 2) * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  drawPanel(ctx, kibo, pad, pad);
+  return canvas;
+}
+
+function drawPanel(ctx, kibo, X, Y) {
+  const { W, H } = PANEL;
+  ctx.textBaseline = 'middle';
   roundRect(ctx, X, Y, W, H, 18);
   ctx.fillStyle = 'rgba(12, 44, 46, .86)';
   ctx.fill();
@@ -213,5 +259,4 @@ export function drawKiboCard(image, kibo) {
     ctx.fillStyle = '#e8fff8';
     fitText(ctx, kibo.traits.join(' · '), X + 74, y, W - 100, 21, 700);
   }
-  return canvas;
 }
