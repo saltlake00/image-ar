@@ -4,6 +4,8 @@
 // store: { listCards, getCard, putCard, deleteCard, updateCard, loadDeletes, saveDeletes, newId } (js/store.js와 같은 모양)
 // api(method, path, body) → { status, body }. 서버에 닿지 못하면 던진다.
 
+import { wireKibo } from './kibo.js';
+
 const AUTH = Symbol('로그인이 풀림');
 
 /** 기기 레코드 → 서버에 보내는 글자 정보. 서버 검증(server/cards.js)에 걸리는 값은 싣지 않는다. */
@@ -14,6 +16,8 @@ export function toWire(r) {
   if (typeof c.size === 'number' && c.size > 0 && c.size <= 20) meta.size = c.size;
   meta.lift = c.lift ? 1 : 0;        // 앱은 켬·끔, 서버는 수로 받는다
   if (Number.isInteger(r.features) && r.features >= 0) meta.features = r.features;
+  const kibo = wireKibo(r.kibo);     // 내 키보 카드: 다른 기기가 이 줄로 카드를 다시 만든다
+  if (kibo) meta.kibo = kibo;
   return { name: String(r.name ?? '').trim().slice(0, 60) || '카드', createdAt: r.created, meta };
 }
 
@@ -46,7 +50,8 @@ export async function adoptCards({ user, store }) {
  *   ok          서버와 다 맞았다
  *   auth        거짓이면 서버가 로그인이 풀렸다고 답했다
  *   changed     기기 카드가 바뀌었다(목록을 다시 그려야 한다)
- *   remoteOnly  서버에만 있는 카드 [{ id, name }]. 서버에 닿지 못했으면 null
+ *   remoteOnly  서버에만 있는 카드 [{ id, name, revision, createdAt, kibo }]. 서버에 닿지 못했으면 null
+ *               kibo가 있으면 내 키보 카드라서 이 기기에서 다시 만들 수 있다
  *   waiting     아직 보내지 못한 변경·삭제 수
  *   orphaned    서버에서 지워져 주인 없는 카드로 돌린 카드 이름
  *   overwritten 충돌이 나서 서버 것으로 덮어쓴 카드 이름
@@ -107,7 +112,9 @@ export async function syncCards({ user, store, api }) {
     for (const snap of (await store.listCards()).filter(mine)) {
       const row = remote.get(snap.id);
       if (row?.deletedAt) { await orphan(snap.id); continue; }
-      if (row && !snap.dirty && snap.rev > 0) {
+      // 키보 줄을 올리기 전에 계정에 넣은 카드는 한 번 더 보내 줄을 싣는다
+      const needsKibo = Boolean(snap.kibo && row && !row.meta?.kibo);
+      if (row && !snap.dirty && snap.rev > 0 && !needsKibo) {
         if (snap.rev !== row.revision) await take(snap.id, row);   // 다른 기기가 고친 것을 받는다
         continue;
       }
@@ -134,7 +141,7 @@ export async function syncCards({ user, store, api }) {
     const going = new Set(myDeletes().map((d) => d.id));
     out.remoteOnly = [...remote.values()]
       .filter((c) => !c.deletedAt && !here.has(c.id) && !going.has(c.id))
-      .map((c) => ({ id: c.id, name: c.name }));
+      .map((c) => ({ id: c.id, name: c.name, revision: c.revision, createdAt: c.createdAt, kibo: c.meta?.kibo ?? null }));
   } catch (e) {
     if (e === AUTH) out.auth = false;
     failed += 1;

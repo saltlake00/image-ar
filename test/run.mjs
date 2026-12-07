@@ -215,6 +215,37 @@ async function syncTests(google) {
   check('기기 저장소에는 아무것도 안 들어감', d3.cards.size === 0 && r.ok);
   check('지운 카드는 목록에 없음', !r.remoteOnly.some((c) => c.id === 'k1' || c.id === 'k2'));
 
+  console.log('카드 맞추기: 내 키보 카드의 능력치 줄');
+  const KIBO = { name: '별빛 팬텀플라이', power: '13013', level: '70', tags: ['화력', '귀염둥이'],
+    stats: [{ label: '체력', value: '10046', grade: 'D' }, { label: '공격', value: '886', grade: 'S' }],
+    skill: '미혹의 바람', traits: ['거침없는 기세'], aspect: 1000 / 700 };
+  const kd = device('kd');
+  kd.add('kibo1', '별빛 팬텀플라이', { kibo: KIBO, owner: S.id, rev: 0, dirty: true, content: { type: 'model', fileName: '01_팬텀플라이_대기.glb', size: 1, autoRotate: true, sound: true, lift: false } });
+  r = await asS(kd);
+  rows = await serverCards(s);
+  const up = rows.find((c) => c.id === 'kibo1');
+  check('능력치 줄이 계정에 올라감', r.ok && JSON.stringify(up?.meta.kibo) === JSON.stringify(KIBO), JSON.stringify(up?.meta));
+  const ke = device('ke');
+  r = await asS(ke);
+  const got = r.remoteOnly.find((c) => c.id === 'kibo1');
+  check('다른 기기는 능력치 줄과 revision을 받음', got?.kibo?.name === KIBO.name && got.kibo.stats.length === 2 && got.revision === up.revision);
+  check('키보가 아닌 카드는 kibo null', r.remoteOnly.filter((c) => c.id !== 'kibo1').every((c) => c.kibo === null));
+  // 다시 만든 카드(같은 id, 서버 revision, dirty 거짓)는 다시 올라가지 않는다
+  ke.add('kibo1', '별빛 팬텀플라이', { kibo: KIBO, owner: S.id, rev: got.revision, dirty: false, content: { type: 'model', fileName: '01_팬텀플라이_대기.glb', size: 1, autoRotate: true, sound: true, lift: false } });
+  r = await asS(ke);
+  check('다시 만든 카드는 다시 올리지 않음', r.ok && (await serverCards(s)).find((c) => c.id === 'kibo1').revision === up.revision && !r.remoteOnly.some((c) => c.id === 'kibo1'));
+  // 줄을 싣기 전에 계정에 넣은 카드는 한 번 더 보내 줄을 싣는다
+  const kf = device('kf');
+  kf.add('kibo2', '옛 키보 카드', { owner: S.id, rev: 0, dirty: true });
+  await asS(kf);
+  kf.get('kibo2').kibo = { ...KIBO, name: '옛 키보 카드' };
+  r = await asS(kf);
+  check('줄 없이 올라간 카드에 줄을 채움', r.ok && (await serverCards(s)).find((c) => c.id === 'kibo2')?.meta.kibo?.name === '옛 키보 카드');
+  const badKibo = (kibo) => s.go('/api/cards/kbad', { method: 'PUT', body: { name: 'x', createdAt: 1, baseRevision: 0, meta: { type: 'model', kibo } } });
+  check('이름 없는 키보 줄은 422', (await badKibo({ power: '1' })).status === 422);
+  check('능력치가 7칸이면 422', (await badKibo({ name: 'a', stats: Array(7).fill({ label: 'a', value: '1' }) })).status === 422);
+  check('긴 글은 422', (await badKibo({ name: 'a', skill: 'x'.repeat(61) })).status === 422);
+
   console.log('카드 맞추기: 로그인이 풀림');
   await s.go('/auth/logout', { method: 'POST' });
   d1.rename('k3', '로그아웃 뒤 고침');

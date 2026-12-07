@@ -181,6 +181,7 @@ async function refresh() {
   library = await loadLibrary(await loadPack(user));
   renderGrid();
   renderSync();
+  rebuildKibo();          // 계정 전용 카드가 이제 막 보이게 됐을 수 있다
 }
 
 // ───────── 계정과 카드 맞추기 ─────────
@@ -242,6 +243,7 @@ async function sync() {
       if (user !== who) break;                       // 그사이 로그아웃했거나 계정이 바뀌었다
       if (!r.auth) { syncing = false; await recheckAccount(); return; }
       if (r.remoteOnly) remoteOnly = r.remoteOnly;
+      rebuildKibo();
       waiting = r.waiting;
       if (r.changed) await refresh();
       if (r.orphaned.length) toast(`'${r.orphaned.at(0)}' 카드는 다른 기기에서 지워져 계정에서 빠졌어요. 이 기기에는 남아 있어요.`, 5000);
@@ -252,6 +254,51 @@ async function sync() {
   } finally {
     syncing = false;
     renderSync();
+  }
+}
+
+// 다른 기기에서 만든 내 키보 카드: 계정에는 능력치 한 줄만 있으므로, 계정 전용 카드의 그림·모델로
+// 이 기기에서 그림과 인식 데이터를 다시 만든다(한 장에 약 10초). 만든 카드는 서버 카드와 같은 id라 다시 올라가지 않는다.
+let rebuilding = false;
+const rebuildFailed = new Set();
+async function rebuildKibo() {
+  if (rebuilding || busy || !user || !$('ar').hidden) return;
+  const species = library.filter((c) => c.pack);
+  if (!species.length) return;
+  const { findSpecies } = await import('./kibo.js');
+  const jobs = remoteOnly.filter((c) => c.kibo && !rebuildFailed.has(c.id))
+    .map((c) => ({ c, base: findSpecies(c.kibo.name, species) })).filter((j) => j.base);
+  if (!jobs.length) return;
+  rebuilding = true;
+  const who = user;
+  const files = new Map();
+  const bar = $('kibo-restore');
+  let made = 0;
+  try {
+    for (const [i, { c, base }] of jobs.entries()) {
+      if (user !== who || busy || !$('ar').hidden) break;       // 로그아웃·직접 만들기·AR이 시작되면 멈춘다
+      if (await getCard(c.id)) continue;
+      const head = `계정의 키보 카드를 이 기기에 만드는 중… ${i + 1}/${jobs.length} ${c.name}`;
+      bar.hidden = false;
+      $('kibo-restore-text').textContent = head;
+      try {
+        await makeKiboCard({ kibo: c.kibo, base }, files,
+          (p) => { $('kibo-restore-text').textContent = `${head} ${Math.round(p)}%`; },
+          { ...c, owner: who.id });
+        made += 1;
+      } catch (e) {
+        console.warn('키보 카드를 다시 만들지 못했습니다:', c.name, e);
+        rebuildFailed.add(c.id);
+      }
+    }
+  } finally {
+    rebuilding = false;
+    bar.hidden = true;
+  }
+  if (made) {
+    toast(`계정의 키보 카드 ${made}장을 이 기기에 만들었어요`, 3500);
+    await refresh();
+    sync();
   }
 }
 
@@ -518,7 +565,8 @@ $('kibo-file').addEventListener('change', async (e) => {
 });
 
 // 한 줄 → 카드 한 장. 같은 종류의 그림·모델은 한 번만 내려받는다.
-async function makeKiboCard({ kibo, base }, files, onProgress) {
+// keep: 계정에서 받아 다시 만들 때 서버 카드의 id·만든 때·revision을 그대로 쓴다
+async function makeKiboCard({ kibo, base }, files, onProgress, keep = null) {
   const { drawKiboCard } = await import('./kibo.js');
   const model = base.variants[0].contents[0];
   if (!files.has(base.id)) {
@@ -537,9 +585,9 @@ async function makeKiboCard({ kibo, base }, files, onProgress) {
   const target = await compileTarget(image, onProgress);
   const fileName = decodeURIComponent(model.src.split('/').pop());
   await putCard({
-    id: newId(),
-    created: Date.now(),
-    name: kibo.name,
+    id: keep?.id ?? newId(),
+    created: keep?.createdAt ?? Date.now(),
+    name: keep?.name ?? kibo.name,
     ...target,
     thumb: image,                         // 띄우거나 인쇄할 그림이라 줄이지 않고 둔다
     content: {
@@ -547,14 +595,16 @@ async function makeKiboCard({ kibo, base }, files, onProgress) {
       blob: new File([src.model], fileName, { type: 'model/gltf-binary' }),
       fileName, size: 1, autoRotate: true, sound: true, lift: false,
     },
-    kibo,
-    ...(user?.id ? { owner: user.id, rev: 0, dirty: true } : {}),
+    kibo: { ...kibo, aspect: canvas.height / canvas.width },
+    ...(keep ? { owner: keep.owner, rev: keep.revision, dirty: false }
+      : user?.id ? { owner: user.id, rev: 0, dirty: true } : {}),
   });
   return rateTarget(target.points, target.features);
 }
 
 $('kibo-make').addEventListener('click', async () => {
   if (busy) return;
+  if (rebuilding) { toast('계정의 키보 카드를 만드는 중이에요. 끝난 뒤에 다시 눌러 주세요', 3500); return; }
   const { parseKiboTable, planKiboCards } = await import('./kibo.js');
   const rows = parseKiboTable($('kibo-text').value);
   if (!rows.length) { toast('표를 읽지 못했어요. 「키보 읽기」에서 [표 복사]한 내용을 그대로 붙여 넣어 주세요', 4500); return; }
