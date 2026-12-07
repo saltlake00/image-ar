@@ -57,6 +57,32 @@ export function findSpecies(name, cards) {
   return best;
 }
 
+/** 같은 키보를 두 번 넣었는지 가리는 열쇠. 이름·레벨·전투력·능력치 값이 모두 같으면 같은 줄로 본다. */
+export const kiboKey = (k) => [k.name, k.level, k.power, ...(k.stats ?? []).map((s) => s.value)]
+  .map((v) => String(v ?? '').replace(/\s+/g, '')).join('|');
+
+/**
+ * 표의 줄마다 만들 카드를 정한다. 종류를 못 찾은 줄, 이미 만든 줄, 표 안에서 겹친 줄은 까닭과 함께 뺀다.
+ * @param {ReturnType<typeof parseKiboTable>} rows
+ * @param {Array<{ name: string }>} species   계정 전용 카드(종류)
+ * @param {Array<object>} made                이 기기에 이미 만든 카드의 kibo 값
+ * @returns {{ jobs: Array<{ kibo, base }>, skipped: Array<{ name: string, reason: string }> }}
+ */
+export function planKiboCards(rows, species, made = []) {
+  const seen = new Set(made.filter(Boolean).map(kiboKey));
+  const jobs = [];
+  const skipped = [];
+  for (const kibo of rows) {
+    const key = kiboKey(kibo);
+    if (seen.has(key)) { skipped.push({ name: kibo.name, reason: '이미 만든 카드' }); continue; }
+    const base = findSpecies(kibo.name, species);
+    if (!base) { skipped.push({ name: kibo.name, reason: '맞는 종류 없음' }); continue; }
+    seen.add(key);
+    jobs.push({ kibo, base });
+  }
+  return { jobs, skipped };
+}
+
 // ── 그림 ──
 const GRADE_COLOR = { SS: '#ffcf4a', S: '#f4b63a', A: '#b98cf0', B: '#62a8f5', C: '#6fcf8a', D: '#aab4b8' };
 const FONT = '"Pretendard", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';

@@ -1,6 +1,6 @@
 // 내 키보 넣기(js/kibo.js)의 표 읽기·종류 찾기 시험. 서버 없이 돈다.
 // 실행: npm run test:kibo
-import { COLUMNS, parseKiboTable, findSpecies } from '../js/kibo.js';
+import { COLUMNS, parseKiboTable, findSpecies, planKiboCards, kiboKey } from '../js/kibo.js';
 
 let pass = 0;
 const fails = [];
@@ -30,6 +30,21 @@ const cards = [{ name: '여우' }, { name: '왕관 여우' }, { name: '팬텀플
 check('꾸밈말이 붙은 이름에서 종류를 찾는다', findSpecies('별빛 팬텀플라이', cards)?.name === '팬텀플라이');
 check('겹치면 긴 이름을 고른다', findSpecies('빛나는 왕관여우', cards)?.name === '왕관 여우');
 check('없는 종류는 null', findSpecies('알 수 없는 키보', cards) === null);
+
+// 여러 줄 → 만들 카드 정하기
+const pack = [{ name: '팬텀플라이' }, { name: '나이트폴' }];
+const night = ROW.replace('별빛 팬텀플라이', '나이트폴');
+const odd = ROW.replace('별빛 팬텀플라이', '알 수 없는 키보');
+const three = parseKiboTable(`${HEAD}\n${ROW}\n${night}\n${odd}`);
+const plan = planKiboCards(three, pack);
+check('줄마다 종류를 찾아 카드로', plan.jobs.length === 2 && plan.jobs[1].base.name === '나이트폴');
+check('종류 없는 줄은 까닭과 함께 건너뜀', plan.skipped.length === 1 && plan.skipped[0].reason === '맞는 종류 없음');
+const again = planKiboCards(three, pack, [three[0]]);
+check('이미 만든 줄은 건너뜀', again.jobs.length === 1 && again.skipped.some((s) => s.reason === '이미 만든 카드'));
+const dup = planKiboCards(parseKiboTable(`${ROW}\n${ROW}`), pack);
+check('표 안에서 겹친 줄은 한 장만', dup.jobs.length === 1 && dup.skipped.length === 1);
+const lvUp = parseKiboTable(ROW.replace('\t70\t', '\t71\t'))[0];
+check('레벨이 다르면 다른 카드', kiboKey(lvUp) !== kiboKey(three[0]) && planKiboCards([lvUp], pack, [three[0]]).jobs.length === 1);
 
 console.log(`\n${pass} 통과, ${fails.length} 실패`);
 process.exit(fails.length ? 1 : 0);

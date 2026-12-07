@@ -239,8 +239,10 @@
       <div id="ed-kibo" hidden>
         <b>내 키보 넣기</b>
         <textarea id="kibo-text" rows="4" spellcheck="false" placeholder="「키보 읽기」에서 [표 복사]한 내용을 붙여 넣으세요"></textarea>
+        <input id="kibo-file" type="file" accept=".tsv,.txt,text/tab-separated-values,text/plain" hidden>
+        <button id="kibo-pick" class="btn ghost block" type="button">kibo-data.tsv 파일에서 불러오기</button>
         <button id="kibo-make" class="btn ghost block" type="button">능력치 카드 만들기</button>
-        <small>붙여 넣은 표의 첫 줄로 카드 한 장을 만듭니다. 만든 그림을 화면에 띄우거나 인쇄해서 비추면 그 키보의 3D가 나옵니다. 카드는 이 기기에만 저장됩니다.</small>
+        <small>표의 줄마다 카드 한 장을 만듭니다(한 장에 약 10초). 이미 만든 줄과 종류를 못 찾은 줄은 건너뜁니다. 만든 그림을 화면에 띄우거나 인쇄해서 비추면 그 키보의 3D가 나옵니다. 카드는 이 기기에만 저장됩니다.</small>
       </div>
     </div>
   </div>
