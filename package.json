@@ -9,7 +9,8 @@
     "db:remote": "wrangler d1 migrations apply image-ar --remote",
     "test": "node test/run.mjs",
     "test:bundle": "node test/bundle.mjs",
-    "test:kibo": "node test/kibo.mjs"
+    "test:kibo": "node test/kibo.mjs",
+    "test:dex": "node test/dex.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.171.0"

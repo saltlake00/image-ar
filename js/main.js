@@ -10,6 +10,8 @@ import {
 import { accountReady, onAccountChange, recheckAccount } from './account.js';
 import { syncCards, adoptCards } from './sync.js';
 import { loadPack } from './pack.js';
+import { dexEntries, loadSeen, markSeen } from './dex.js';
+import { openHolo } from './holo.js';
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
 const $ = (id) => document.getElementById(id);
@@ -175,6 +177,33 @@ function renderGrid() {
 
   grid.replaceChildren(...tiles, add);
   $('card-count').textContent = `${library.length}장`;
+  renderDex();
+}
+
+// ───────── 키보 도감 ─────────
+// 계정 전용 카드(종류)마다 「본 적 없음 → 스캔함 → 내 카드 있음」. 규칙은 js/dex.js
+const packSpecies = () => library.filter((c) => c.pack);
+function renderDex() {
+  const species = packSpecies();
+  $('dex').hidden = !species.length;
+  if (!species.length) return;
+  const d = dexEntries(species, library, loadSeen());
+  $('dex-count').textContent = `${d.seen}/${d.total}`;
+  $('dex-fill').style.width = `${(d.seen / d.total) * 100}%`;
+  $('dex-note').textContent = d.seen === d.total
+    ? `${d.total}종을 모두 만났어요! 내 키보 카드 ${d.owned}종`
+    : `카드를 비추면 도감에 올라가요 · 만난 키보 ${d.seen}종 · 내 키보 카드 ${d.owned}종`;
+  $('dex-grid').replaceChildren(...d.entries.map((e) => {
+    const lv = e.best?.record.kibo.level;
+    const cell = el('button', { className: `dex-cell ${e.seen ? 'seen' : 'unseen'}${e.owned.length ? ' owned' : ''}`, type: 'button' },
+      el('div', { className: 'dex-img' }, el('img', { src: e.card.image, alt: '', loading: 'lazy' })),
+      el('span', { className: 'no', textContent: `No.${String(e.number).padStart(2, '0')}${e.owned.length > 1 ? ` · ${e.owned.length}장` : ''}` }),
+      el('b', { textContent: e.card.name }),
+    );
+    if (lv) cell.append(el('span', { className: 'lv', textContent: `Lv.${lv}` }));
+    cell.addEventListener('click', () => openDetail(e.best ?? e.card));
+    return cell;
+  }));
 }
 
 async function refresh() {
@@ -330,6 +359,19 @@ $('sync-retry').addEventListener('click', sync);
 const syncIfIdle = () => { if ($('ar').hidden && document.visibilityState === 'visible') sync(); };
 window.addEventListener('online', syncIfIdle);
 document.addEventListener('visibilitychange', syncIfIdle);
+
+// ───────── 카드 크게 보기 (홀로) ─────────
+$('detail-zoom').addEventListener('click', () => {
+  const card = detailCard;
+  if (!card) return;
+  const k = card.record?.kibo;
+  const sub = k ? [k.level && `Lv.${k.level}`, k.power && `전투력 ${Number(k.power.replace(/\D/g, '')).toLocaleString('en-US')}`].filter(Boolean).join(' · ')
+    : card.pack ? '계정 전용 카드' : card.builtin ? '기본 카드' : '';
+  const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k });
+  pushLayer(close);
+});
+// 카드를 끄는 손가락이 닫기로 읽히지 않게, 카드 바깥을 눌렀을 때만 닫는다
+$('holo').addEventListener('click', (e) => { if (!e.target.closest('.holo-card')) back(); });
 
 // ───────── 카드 상세 ─────────
 let detailCard = null;
@@ -746,7 +788,32 @@ let mode = 'photo';
 let recording = null;          // { rec, timer, started }
 let wakeLock = null;
 
+// 처음 만난 키보는 「새로 발견!」을 띄운다. 도감에 없는 카드(샘플·사진 카드)는 조용히 지나간다.
+let discoverTimer = 0;
+function discover(card) {
+  const before = dexEntries(packSpecies(), library, loadSeen()).seen;
+  const hit = markSeen(card, packSpecies());
+  if (!hit) return;
+  renderDex();
+  if (!hit.first) return;
+  const d = dexEntries(packSpecies(), library, loadSeen());
+  const box = $('ar-discover');
+  // 내 키보 카드가 있어 도감에 이미 올라 있던 종류는 「첫 스캔」, 처음 보는 종류는 「새로 발견」
+  box.querySelector('.discover-tag').textContent = d.seen > before ? '새로 발견!' : '첫 스캔!';
+  $('discover-name').textContent = hit.species.name;
+  $('discover-sub').textContent = `키보 도감 ${d.seen}/${d.total}`;
+  box.classList.remove('out');
+  box.hidden = false;
+  navigator.vibrate?.(40);
+  clearTimeout(discoverTimer);
+  discoverTimer = setTimeout(() => {
+    box.classList.add('out');
+    discoverTimer = setTimeout(() => { box.hidden = true; }, 350);
+  }, 2600);
+}
+
 function setTarget(card) {
+  if (card) discover(card);
   $('scan').classList.toggle('off', !!card);
   $('ar-pill').hidden = !card || !!recording;
   if (card) $('ar-pill').textContent = card.name;
@@ -819,6 +886,7 @@ function exitAR() {
   wakeLock?.release().catch(() => {});
   wakeLock = null;
   leaveImmersive();
+  $('ar-discover').hidden = true;
   arView.hidden = true;
   document.body.classList.remove('in-ar');
 }

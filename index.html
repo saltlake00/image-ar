@@ -81,6 +81,17 @@
           <div id="grid" class="grid"></div>
         </section>
 
+        <!-- 키보 도감: 계정 전용 카드가 보일 때만 js/main.js가 채움 (규칙은 js/dex.js) -->
+        <section id="dex" class="dex" hidden>
+          <div class="sec-head">
+            <h2>키보 도감</h2>
+            <span id="dex-count" class="count"></span>
+          </div>
+          <div class="dex-bar"><i id="dex-fill"></i></div>
+          <p id="dex-note" class="dex-note"></p>
+          <div id="dex-grid" class="dex-grid"></div>
+        </section>
+
         <section id="remote" class="remote" hidden>
           <div class="sec-head">
             <h2>다른 기기에 있는 카드</h2>
@@ -140,10 +151,33 @@
       </div>
     </div>
 
+    <!-- 처음 만난 키보 -->
+    <div id="ar-discover" class="discover" hidden>
+      <span class="discover-tag">새로 발견!</span>
+      <b id="discover-name"></b>
+      <small id="discover-sub"></small>
+    </div>
+
     <div id="flash"></div>
     <div id="ar-loading" class="ar-loading">
       <div class="spinner"></div>
       <p id="ar-loading-text">준비 중…</p>
+    </div>
+  </div>
+
+  <!-- 카드 크게 보기 (js/holo.js) -->
+  <div id="holo" class="holo-view" hidden>
+    <div class="holo-stage">
+      <div class="holo-card">
+        <img alt="">
+        <i class="holo-shine"></i>
+        <i class="holo-glare"></i>
+      </div>
+    </div>
+    <div class="holo-caption">
+      <b class="holo-name"></b>
+      <small class="holo-sub"></small>
+      <span class="holo-hint">카드를 끌거나 폰을 기울여 보세요 · 바깥을 눌러 닫기</span>
     </div>
   </div>
 
@@ -167,7 +201,7 @@
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="grab"></div>
       <div class="detail">
-        <div class="detail-img"><img id="detail-img" alt=""></div>
+        <button id="detail-zoom" class="detail-img" type="button" aria-label="카드 크게 보기"><img id="detail-img" alt=""><span class="zoom-hint">크게</span></button>
         <div class="detail-body">
           <h3 id="detail-name"></h3>
           <p id="detail-type" class="muted"></p>

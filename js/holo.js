@@ -1,0 +1,63 @@
+// 카드 크게 보기: 손가락·마우스나 폰 기울기를 따라 카드가 기울고, 빛 반사(글레어)와 무지개 박(홀로)이 움직인다.
+// 실물 홀로 카드를 손에 들고 비춰 보는 느낌을 흉내 낸 것. 방식은 pokemon-cards-css(simeydotme)의
+// 「포인터 위치 → CSS 변수 → 그라데이션 위치·혼합 모드」를 따랐고, 그림은 쓰지 않고 그라데이션만 쓴다.
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/**
+ * @param {HTMLElement} root   .holo-view (index.html)
+ * @param {{ image: string, name: string, sub?: string, rare?: boolean }} card
+ * @returns {() => void}  닫기(정리)
+ */
+export function openHolo(root, card) {
+  const tilt = root.querySelector('.holo-card');
+  root.querySelector('.holo-card img').src = card.image;
+  root.querySelector('.holo-name').textContent = card.name;
+  root.querySelector('.holo-sub').textContent = card.sub ?? '';
+  tilt.classList.toggle('rare', !!card.rare);
+  root.hidden = false;
+
+  // x, y: 0~1 (카드 위 포인터 위치). 0.5, 0.5가 정면
+  let x = 0.5, y = 0.5, tx = 0.5, ty = 0.5, raf = 0, idle = 0;
+  const paint = () => {
+    x += (tx - x) * 0.18;
+    y += (ty - y) * 0.18;
+    tilt.style.setProperty('--rx', `${((y - 0.5) * -26).toFixed(2)}deg`);
+    tilt.style.setProperty('--ry', `${((x - 0.5) * 30).toFixed(2)}deg`);
+    tilt.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+    tilt.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+    tilt.style.setProperty('--hyp', Math.hypot(x - 0.5, y - 0.5).toFixed(3));
+    raf = requestAnimationFrame(paint);
+  };
+  raf = requestAnimationFrame(paint);
+
+  const point = (e) => {
+    const r = tilt.getBoundingClientRect();
+    tx = clamp((e.clientX - r.left) / r.width, 0, 1);
+    ty = clamp((e.clientY - r.top) / r.height, 0, 1);
+    idle = performance.now();
+  };
+  const rest = () => { tx = 0.5; ty = 0.5; };
+  // 폰 기울기: 화면을 들고 있는 기본 자세(앞으로 40° 숙임)를 정면으로 본다
+  const orient = (e) => {
+    if (e.gamma == null || performance.now() - idle < 1500) return;   // 손가락으로 만지는 중이면 손가락 우선
+    tx = clamp(0.5 + e.gamma / 50, 0, 1);
+    ty = clamp(0.5 + (e.beta - 40) / 50, 0, 1);
+  };
+  root.addEventListener('pointermove', point);
+  root.addEventListener('pointerdown', point);
+  root.addEventListener('pointerleave', rest);
+  const up = (e) => { if (e.pointerType !== 'mouse') rest(); };
+  root.addEventListener('pointerup', up);
+  window.addEventListener('deviceorientation', orient);
+
+  return () => {
+    cancelAnimationFrame(raf);
+    root.removeEventListener('pointermove', point);
+    root.removeEventListener('pointerdown', point);
+    root.removeEventListener('pointerleave', rest);
+    root.removeEventListener('pointerup', up);
+    window.removeEventListener('deviceorientation', orient);
+    root.hidden = true;
+  };
+}

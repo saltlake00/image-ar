@@ -19,6 +19,7 @@ export function packCards(list) {
       name,
       builtin: false,
       pack: true,
+      number: Number.isFinite(Number(c.number)) ? Number(c.number) : null,
       image: url(c.target),
       mindSrc: url(c.mind),
       rotation: 0,

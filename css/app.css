@@ -396,3 +396,102 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
 .remote-note { margin: -6px 0 12px; font-size: 13px; line-height: 1.6; color: var(--muted); }
 .remote ul { list-style: none; padding: 0; display: grid; gap: 2px; border-radius: var(--radius); overflow: hidden; }
 .remote li { background: var(--surface); padding: 12px 16px; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ───────── 키보 도감 (js/dex.js) ─────────
+   포켓몬 GO 도감처럼 「본 적 없음 → 스캔함 → 내 카드 있음」 세 단계. 본 적 없는 칸은 흑백·어둡게, 가진 칸은 홀로 테두리 */
+.dex { margin-top: 38px; }
+.dex-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: -4px 0 10px; }
+.dex-bar i { display: block; height: 100%; width: 0; background: var(--holo); border-radius: inherit; transition: width .6s ease; }
+.dex-note { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.5; }
+.dex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+.dex-cell {
+  position: relative; display: grid; gap: 5px; padding: 6px 6px 8px; border-radius: 14px; text-align: left;
+  background: var(--surface); border: 1px solid var(--line);
+}
+.dex-cell .dex-img { position: relative; aspect-ratio: 7 / 10; border-radius: 9px; overflow: hidden; background: #101017; }
+.dex-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dex-cell .no { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dex-cell b { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dex-cell .lv {
+  position: absolute; top: 10px; right: 10px; padding: 2px 6px; border-radius: 6px;
+  background: rgba(0,0,0,.65); font-size: 10.5px; font-weight: 750; color: #ffe28a;
+}
+.dex-cell.unseen img { filter: grayscale(1) brightness(.28); }
+.dex-cell.unseen b { color: var(--muted); }
+.dex-cell.seen:not(.owned) .dex-img::after {
+  content: "스캔함"; position: absolute; left: 4px; top: 4px; padding: 2px 6px; border-radius: 6px;
+  background: rgba(0,0,0,.6); font-size: 10.5px; font-weight: 650; color: #a9dccd;
+}
+.dex-cell.owned { border: 0; padding: 7px 7px 9px; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--holo) border-box; border: 1.5px solid transparent; }
+.dex-cell:active { transform: scale(.97); }
+
+/* ───────── 처음 만난 키보 (AR) ───────── */
+.discover {
+  position: absolute; left: 50%; top: calc(var(--safe-t) + 84px); translate: -50% 0; z-index: 6;
+  display: grid; justify-items: center; gap: 2px; padding: 12px 22px 13px; border-radius: 18px; min-width: 200px;
+  background: rgba(14, 13, 22, .82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid transparent; background-clip: padding-box; box-shadow: 0 0 0 1.5px rgba(185,167,255,.55), 0 14px 40px rgba(185,167,255,.35);
+  animation: discover-in .5s cubic-bezier(.2, 1.4, .4, 1) both;
+  pointer-events: none;
+}
+.discover-tag { font-size: 12px; font-weight: 800; letter-spacing: .04em; background: var(--holo); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.discover b { font-size: 20px; font-weight: 800; }
+.discover small { font-size: 12.5px; color: var(--muted); }
+.discover::before, .discover::after {
+  content: '✦'; position: absolute; font-size: 18px; color: #ffe7a3; animation: twinkle 1.2s ease-in-out infinite;
+}
+.discover::before { left: 10px; top: 6px; }
+.discover::after { right: 12px; bottom: 6px; color: #8ef3ff; animation-delay: .6s; }
+.discover.out { animation: discover-out .35s ease both; }
+@keyframes discover-in { from { opacity: 0; transform: translateY(-14px) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes discover-out { to { opacity: 0; transform: translateY(-10px) scale(.95); } }
+@keyframes twinkle { 50% { opacity: .25; transform: scale(.6) rotate(20deg); } }
+
+/* ───────── 카드 크게 보기 (js/holo.js) ─────────
+   --mx/--my: 포인터 위치, --rx/--ry: 기울기, --hyp: 정면에서 벗어난 정도 */
+#detail-zoom { position: relative; padding: 0; cursor: zoom-in; }
+#detail-zoom .zoom-hint {
+  position: absolute; right: 6px; bottom: 6px; padding: 2px 7px; border-radius: 6px;
+  background: rgba(0,0,0,.6); font-size: 11px; font-weight: 650;
+}
+.holo-view {
+  position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: 1fr auto; justify-items: center;
+  padding: calc(var(--safe-t) + 24px) 24px calc(var(--safe-b) + 24px);
+  background: radial-gradient(circle at 50% 40%, #252038, #0b0b10 70%); touch-action: none;
+  animation: fade-in .2s ease both;
+}
+@keyframes fade-in { from { opacity: 0; } }
+.holo-stage { display: grid; place-items: center; perspective: 900px; width: 100%; min-height: 0; }
+.holo-card {
+  --mx: 50%; --my: 50%; --rx: 0deg; --ry: 0deg; --hyp: 0;
+  position: relative; width: min(78vw, 46vh * .7, 380px); aspect-ratio: 7 / 10; border-radius: 4.5% / 3.2%; overflow: hidden;
+  transform: rotateX(var(--rx)) rotateY(var(--ry)); transform-style: preserve-3d; will-change: transform;
+  box-shadow: 0 30px 70px rgba(0,0,0,.6), 0 0 calc(var(--hyp) * 90px) rgba(185,167,255,.45);
+  animation: holo-in .45s cubic-bezier(.2, 1.3, .4, 1) both;
+}
+@keyframes holo-in { from { transform: rotateY(-90deg) scale(.8); opacity: 0; } }
+.holo-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.holo-card i { position: absolute; inset: 0; pointer-events: none; }
+/* 무지개 박: 기울기에 따라 띠가 미끄러진다. 밝은 곳에서만 보이게 color-dodge */
+.holo-shine {
+  background:
+    repeating-linear-gradient(110deg, #ff6b9d 0%, #ffd76b 6%, #8ef3ff 12%, #b9a7ff 18%, #ff6b9d 24%),
+    repeating-linear-gradient(20deg, rgba(255,255,255,.0) 0 3px, rgba(255,255,255,.18) 3px 4px);
+  background-size: 300% 300%, 100% 100%;
+  background-position: var(--mx) var(--my), center;
+  mix-blend-mode: color-dodge; opacity: calc(.06 + var(--hyp) * .6);
+  filter: brightness(.75) contrast(1.4) saturate(1.2);
+}
+.holo-card.rare .holo-shine { opacity: calc(.14 + var(--hyp) * .8); }
+/* 빛 반사: 포인터 자리에 둥근 하이라이트 */
+.holo-glare {
+  background: radial-gradient(farthest-corner circle at var(--mx) var(--my), rgba(255,255,255,.75) 0%, rgba(255,255,255,.12) 28%, rgba(0,0,0,.35) 90%);
+  mix-blend-mode: overlay; opacity: calc(.35 + var(--hyp) * .8);
+}
+.holo-caption { display: grid; justify-items: center; gap: 4px; padding-top: 22px; text-align: center; }
+.holo-caption b { font-size: 20px; font-weight: 800; }
+.holo-caption small { font-size: 13.5px; color: var(--muted); }
+.holo-hint { margin-top: 8px; font-size: 12px; color: #6d6b7c; }
+@media (prefers-reduced-motion: reduce) {
+  .holo-card, .discover, .holo-view { animation: none; }
+}
