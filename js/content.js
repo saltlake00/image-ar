@@ -70,7 +70,7 @@ function buildModel(cfg, size, root, content) {
   };
 }
 
-// 내 키보 카드의 능력치 패널. 카드 위쪽 가장자리 바로 바깥, 카드 면 위에 눕혀 둔다.
+// 내 키보 카드의 능력치 패널. 카드 아래쪽 가장자리 바로 바깥, 카드 면 위에 눕혀 둔다.
 // 카드가 서 있어도 모델처럼 중력 방향으로 세우지 않는다(cfg.fixed → js/ar.js가 holder에 바로 붙임).
 //   cfg.kibo   js/kibo.js parseKiboTable 한 줄
 //   cfg.aspect 카드 세로/가로 (기본 1000/700)
@@ -94,10 +94,11 @@ function buildKiboPanel(cfg, size, root, content) {
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
   );
   mesh.renderOrder = 5;
-  mesh.position.set(0, (cfg.aspect ?? 1000 / 700) / 2 + h / 2 + (cfg.gap ?? 0.03), 0.005);
+  // 카드 아래쪽 가장자리 바로 바깥: 카드 위에 선 캐릭터 아래(앞)에 능력치가 놓인다
+  mesh.position.set(0, -((cfg.aspect ?? 1000 / 700) / 2 + h / 2 + (cfg.gap ?? 0.03)), 0.005);
   root.add(mesh);
 
-  // 인식되면 아래에서 위로 살짝 펼쳐지며 나타난다
+  // 인식되면 가운데에서 위아래로 살짝 펼쳐지며 나타난다
   let t = 1;
   content.onFound = () => { t = 0; };
   content.update = (dt) => {
