@@ -152,14 +152,17 @@ export function drawKiboCard(image, kibo) {
   const k = iw / 700;                                   // 그림 px / 700 폭 좌표
   const canvas = document.createElement('canvas');
   canvas.width = iw;
-  canvas.height = ih;
+  canvas.height = Math.round(1115 * k);                 // 옛 7:10 그림이 와도 54×86 카드로
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, 0, 0, iw, ih);
+  ctx.drawImage(image, 0, 0, iw, canvas.height);
   const px = (y) => Array.from(ctx.getImageData(Math.round(350 * k), Math.round(y * k), 1, 1).data.slice(0, 3));
   let deep = px(WIN.Y + WIN.H - 6);                     // 그림창 아래 테두리 선(가장 짙은 색)
   for (let y = WIN.Y + WIN.H - 6; y < WIN.Y + WIN.H + 12; y++) { const c = px(y); if (c[0] + c[1] + c[2] < deep[0] + deep[1] + deep[2]) deep = c; }
   const light = px(WIN.Y + WIN.H + 13);
 
+  const src = document.createElement('canvas');           // 정규화한 원본(아래에서 덮어 그리므로 따로 둔다)
+  src.width = canvas.width; src.height = canvas.height;
+  src.getContext('2d').drawImage(canvas, 0, 0);
   ctx.scale(k, k);
   ctx.save();
   roundRect(ctx, WIN.X, WIN.Y, WIN.W, WIN.H, WIN.R);
@@ -168,7 +171,7 @@ export function drawKiboCard(image, kibo) {
   // (ctx.filter는 사파리에서 안 될 수 있어 아주 작게 줄였다 늘리는 방법으로 흐린다)
   const small = document.createElement('canvas');
   small.width = 24; small.height = 36;
-  small.getContext('2d').drawImage(image, WIN.X * k, WIN.Y * k, WIN.W * k, (CARD.Y - WIN.Y) * k, 0, 0, 24, 36);
+  small.getContext('2d').drawImage(src, (WIN.X + 40) * k, (WIN.Y + 140) * k, 480 * k, 140 * k, 0, 0, 24, 36);   // 배지 아래·캐릭터 위 배경만(잔상 방지)
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(small, WIN.X, WIN.Y, WIN.W, WIN.H);
   // 그림창 전체를 칸 위 자리에 맞게 줄여 가운데에(양옆 경계는 투명하게 섞는다)
@@ -176,7 +179,7 @@ export function drawKiboCard(image, kibo) {
   const art = document.createElement('canvas');
   art.width = Math.round(w * k); art.height = Math.round(h * k);
   const a = art.getContext('2d');
-  a.drawImage(image, WIN.X * k, ART.Y * k, WIN.W * k, ART.H * k, 0, 0, art.width, art.height);
+  a.drawImage(src, WIN.X * k, ART.Y * k, WIN.W * k, ART.H * k, 0, 0, art.width, art.height);
   const fade = a.createLinearGradient(0, 0, art.width, 0), f = 36 / w;
   fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(f, '#000'); fade.addColorStop(1 - f, '#000'); fade.addColorStop(1, 'rgba(0,0,0,0)');
   a.globalCompositeOperation = 'destination-in';
@@ -194,7 +197,7 @@ export function drawKiboCard(image, kibo) {
   ctx.beginPath();
   ctx.arc(BADGE.X, BADGE.Y, BADGE.R, 0, Math.PI * 2);
   ctx.clip();
-  ctx.drawImage(image, (BADGE.X - BADGE.R) * k, (BADGE.Y - BADGE.R) * k, BADGE.R * 2 * k, BADGE.R * 2 * k, BADGE.X - BADGE.R, BADGE.Y - BADGE.R, BADGE.R * 2, BADGE.R * 2);
+  ctx.drawImage(src, (BADGE.X - BADGE.R) * k, (BADGE.Y - BADGE.R) * k, BADGE.R * 2 * k, BADGE.R * 2 * k, BADGE.X - BADGE.R, BADGE.Y - BADGE.R, BADGE.R * 2, BADGE.R * 2);
   ctx.restore();
   drawCardPanel(ctx, kibo, CARD.X, CARD.Y, deep, light);
   return canvas;

@@ -319,7 +319,7 @@ let rebuilding = false;
 const rebuildFailed = new Set();
 // 바탕 카드 그림(계정 전용 카드 묶음)이 바뀐 판. 바뀌면 이 기기에 이미 만든 내 키보 카드도 새 바탕으로 다시 그린다.
 //   1: 깎인 모서리   2: 둥근 모서리(2026-12-08)
-const KIBO_FRAME = 3;   // 1: 깎인 모서리  2: 둥근 모서리  3: 54×86 비율·능력치 칸을 캐릭터 아래로(2026-12-08)
+const KIBO_FRAME = 4;   // 1: 깎인 모서리  2: 둥근 모서리  3: (배포 안 됨) 4: 54×86 비율·능력치 칸을 캐릭터 아래로(2026-12-08)
 async function refreshKiboFrames(species, findSpecies) {
   const old = (await listCards()).filter((r) => r.kibo && (r.frame ?? 1) < KIBO_FRAME && !rebuildFailed.has(r.id))
     .map((r) => ({ r, base: findSpecies(r.kibo.name, species) })).filter((j) => j.base);

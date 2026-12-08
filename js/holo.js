@@ -21,11 +21,14 @@ export function openHolo(root, card) {
   // 내 키보 카드는 그림창 아래쪽에 능력치 칸이 있다(js/kibo.js CARD). 광택을 그 칸에도 넣는다
   const img = root.querySelector('.holo-card img');
   const place = () => {
-    if (!card.rare || !img.naturalWidth) return;
+    if (!img.naturalWidth) return;
+    tilt.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;   // 비율이 다른 옛 카드도 잘리지 않게
+    if (!card.rare) return;
     const H = 700 * img.naturalHeight / img.naturalWidth;
     const box = (x, y, w, h) => `linear-gradient(#000 0 0) ${(x / (700 - w) * 100).toFixed(2)}% ${(y / (H - h) * 100).toFixed(2)}% / ${(w / 7).toFixed(2)}% ${(h / H * 100).toFixed(2)}% no-repeat`;
     for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) el.style.setProperty('--panel', box(CARD.X, CARD.Y, CARD.W, CARD.H));
   };
+  tilt.style.removeProperty('aspect-ratio');
   for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) el.style.removeProperty('--panel');
   if (img.complete) place(); else img.addEventListener('load', place, { once: true });
   root.hidden = false;

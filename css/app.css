@@ -537,6 +537,7 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
   mask: var(--win) exclude, var(--all);
 }
 .holo-card.framed.rare .holo-shine, .holo-card.framed.rare .holo-glare {
+  --panel: linear-gradient(#000 0 0) 50% 89.67% / 91.43% 21.88% no-repeat;   /* 그림을 읽기 전 기본값(js/kibo.js CARD) */
   -webkit-mask: var(--panel), var(--win), var(--all);
   -webkit-mask-composite: source-over, xor;
   mask: var(--panel) add, var(--win) exclude, var(--all);
