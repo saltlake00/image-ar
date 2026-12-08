@@ -252,7 +252,7 @@ function askedLater() {
 
 function renderSync() {
   const loose = user ? looseCards().length : 0;
-  $('sync-ask').hidden = !loose || askedLater();
+  $('sync-ask').hidden = true;   // 로그인하면 자동으로 넣으므로 묻지 않는다(sync). 띠와 버튼은 남겨 둔다
   $('sync-ask-text').textContent = `이 기기의 카드 ${loose}장을 이 계정에 넣을까요?`;
   $('sync-wait').hidden = !user || !waiting || syncing;
   $('sync-wait-text').textContent = `서버에 보내지 못한 변경이 ${waiting}건 있어요.`;
@@ -272,6 +272,9 @@ async function sync() {
     do {
       syncAgain = false;
       const who = user;
+      // 로그인한 계정으로 이 기기의 주인 없는 카드를 바로 넣는다(묻지 않음). 다른 계정 카드는 건드리지 않는다.
+      const adopted = await adoptCards({ user: who, store: cardStore });
+      if (adopted) toast(`이 기기의 카드 ${adopted}장을 계정에 넣었어요`, 3500);
       const r = await syncCards({ user: who, store: cardStore, api });
       if (user !== who) break;                       // 그사이 로그아웃했거나 계정이 바뀌었다
       if (!r.auth) { syncing = false; await recheckAccount(); return; }
