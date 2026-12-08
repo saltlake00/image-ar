@@ -161,7 +161,7 @@ function renderHero() {
     ...library.filter((c) => !c.pack && !c.builtin),
     ...library.filter((c) => c.builtin),
   ].slice(0, 3);
-  const key = pick.map((c) => c.id).join('|');
+  const key = pick.map((c) => `${c.id}:${c.image}`).join('|');   // 그림을 바꾸면 주소가 바뀌므로 그것도 본다
   if (key === heroKey) return;            // 같은 카드면 다시 그리지 않는다(나눠 주는 움직임이 또 나오지 않게)
   heroKey = key;
   $('hero-stack').dataset.n = pick.length;
@@ -179,11 +179,9 @@ function renderGrid() {
       el('div', { className: 'card-img' }, el('img', { src: card.image, alt: '', loading: 'lazy' })),
       el('div', { className: 'card-meta' },
         el('b', { textContent: card.name }),
-        el('span', { textContent: [
-          k && starText(kiboStars(k)),
-          variant.label,
-          card.builtin ? '기본 카드' : ownerLabel(card.record),
-        ].filter(Boolean).join(' · ') }),
+        el('span', { textContent: [k && starText(kiboStars(k)), variant.label].filter(Boolean).join(' · ') }),
+        // 주인(이 기기·내 계정·다른 계정)은 좁은 칸에서도 잘리지 않게 따로 한 줄
+        el('span', { textContent: card.builtin ? '기본 카드' : ownerLabel(card.record) }),
       ),
     );
     tile.addEventListener('click', () => openDetail(card));
@@ -226,7 +224,8 @@ function renderDex() {
     );
     if (lv) cell.append(el('span', { className: 'lv', textContent: `Lv.${lv}` }));
     if (e.best) cell.append(el('span', { className: 'stars', textContent: '★'.repeat(kiboStars(e.best.record.kibo)) }));
-    cell.addEventListener('click', () => openDetail(e.best ?? e.card));
+    // 도감 칸은 늘 종류 카드(원본)를 연다. 내 키보 카드는 「내 카드」에서 연다.
+    cell.addEventListener('click', () => openDetail(e.card));
     return cell;
   }));
 }
