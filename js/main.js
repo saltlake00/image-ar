@@ -151,15 +151,19 @@ $('tagline').textContent = APP.tagline;
 
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 
-// 첫 화면 오른쪽에 실물 카드처럼 겹쳐 놓는 카드 석 장: 도감에서 만난 키보 → 내 카드 → 기본 카드 순
+// 첫 화면 오른쪽에 실물 카드처럼 겹쳐 놓는 카드 석 장: 도감에서 만난 키보 → 내 카드 → 기본 카드 순.
+// 아직 못 만난 키보는 도감에서 실루엣이므로 여기서도 보여 주지 않는다.
+let heroKey = '';
 function renderHero() {
   const seen = loadSeen();
   const pick = [
     ...library.filter((c) => c.pack && seen[c.id]),
     ...library.filter((c) => !c.pack && !c.builtin),
-    ...library.filter((c) => c.pack && !seen[c.id]),
     ...library.filter((c) => c.builtin),
   ].slice(0, 3);
+  const key = pick.map((c) => c.id).join('|');
+  if (key === heroKey) return;            // 같은 카드면 다시 그리지 않는다(나눠 주는 움직임이 또 나오지 않게)
+  heroKey = key;
   $('hero-stack').dataset.n = pick.length;
   $('hero-stack').replaceChildren(...pick.map((c) => el('img', { src: c.image, alt: '', decoding: 'async' })));
 }
@@ -176,7 +180,8 @@ function renderGrid() {
       el('div', { className: 'card-meta' },
         el('b', { textContent: card.name }),
         el('span', { textContent: [
-          k ? starText(kiboStars(k)) : variant.label,
+          k && starText(kiboStars(k)),
+          variant.label,
           card.builtin ? '기본 카드' : ownerLabel(card.record),
         ].filter(Boolean).join(' · ') }),
       ),
@@ -194,7 +199,6 @@ function renderGrid() {
   grid.replaceChildren(...tiles, add);
   $('card-count').textContent = `${mine.length}장`;
   renderDex();
-  renderHero();
 }
 
 const STAMP_OPTIONS = { on: { label: '넣기' }, off: { label: '빼기' } };
@@ -203,6 +207,7 @@ const STAMP_OPTIONS = { on: { label: '넣기' }, off: { label: '빼기' } };
 // 계정 전용 카드(종류)마다 「본 적 없음 → 스캔함 → 내 카드 있음」. 규칙은 js/dex.js
 const packSpecies = () => library.filter((c) => c.pack);
 function renderDex() {
+  renderHero();             // 도감이 바뀌면(새로 만남) 첫 화면 카드 묶음도 바뀐다
   const species = packSpecies();
   $('dex').hidden = !species.length;
   if (!species.length) return;
@@ -826,7 +831,8 @@ function discover(card) {
   box.querySelector('.discover-tag').textContent = d.seen > before ? '새로 발견!' : '첫 스캔!';
   $('discover-name').textContent = hit.species.name;
   $('discover-sub').textContent = `키보 도감 ${d.seen}/${d.total}`;
-  box.querySelector('.discover-tag').dataset.no = hit.species.number != null ? `No.${String(hit.species.number).padStart(2, '0')}` : '';
+  const no = d.entries.find((e) => e.card === hit.species)?.number;   // 도감 칸과 같은 번호
+  box.querySelector('.discover-tag').dataset.no = no != null ? `No.${String(no).padStart(2, '0')}` : '';
   box.classList.remove('out');
   box.hidden = false;
   navigator.vibrate?.(40);

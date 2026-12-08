@@ -346,6 +346,10 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
   .hero h1 { font-size: 54px; }
   .hero p { font-size: 16px; max-width: 36ch; }
   .hero-stack { position: relative; right: auto; top: auto; width: 180px; max-width: none; justify-self: center; }
+  /* 칸을 못 박아 둔다: 카드 묶음이나 QR이 없어도 나머지가 옆 칸으로 밀리지 않게 */
+  .hero-text { grid-column: 1; grid-row: 1; }
+  .hero-stack { grid-column: 2; grid-row: 1; }
+  .handoff { grid-column: 3; grid-row: 1; }
   .wide-only { display: inline-flex; }
   #start-wide { width: auto; padding: 0 28px; margin-top: 30px; }
   .cta-bar { display: none; }
