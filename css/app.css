@@ -526,7 +526,8 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
   mix-blend-mode: overlay; opacity: calc(.35 + var(--hyp) * .8);
 }
 /* 키보 카드(700×1000 틀): 반짝임·빛 반사를 그림 창 바깥 테두리·이름판에만.
-   그림 창 = x 18~682, y 18~915 (700×1000 기준). 내 키보 카드(.rare)는 능력치 칸(js/kibo.js PANEL: 44,132, 612×362)도 더한다.
+   그림 창 = x 18~682, y 18~915 (700×1000 기준). 내 키보 카드(.rare)는 카드가 더 길고(js/kibo.js CARD)
+   그림창 아래 능력치 칸도 더한다. 그 위치는 js/holo.js가 --win·--panel로 넣는다.
    층은 위에서부터 [능력치 칸, 그림 창, 전체] → 전체에서 그림 창을 빼고(exclude) 능력치 칸을 더한다(add) */
 .holo-card.framed .holo-shine, .holo-card.framed .holo-glare {
   --win: linear-gradient(#000 0 0) 50% 17.5% / 94.8% 89.7% no-repeat;
@@ -536,7 +537,6 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
   mask: var(--win) exclude, var(--all);
 }
 .holo-card.framed.rare .holo-shine, .holo-card.framed.rare .holo-glare {
-  --panel: linear-gradient(#000 0 0) 50% 20.7% / 87.4% 36.2% no-repeat;
   -webkit-mask: var(--panel), var(--win), var(--all);
   -webkit-mask-composite: source-over, xor;
   mask: var(--panel) add, var(--win) exclude, var(--all);

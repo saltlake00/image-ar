@@ -139,20 +139,116 @@ function fitText(ctx, text, x, y, maxWidth, size, weight = 700) {
 }
 
 /**
- * 카드 그림(700×1000 기준) 위쪽 빈 곳에 능력치 칸을 그린다. 좌표는 700 폭 기준이고 그림 크기에 맞춰 늘린다.
+ * 내 키보 카드 그림: 같은 종류 카드(700×1000 기준) 그림창 아래, 이름판 위에 능력치 칸을 끼워 넣는다.
+ * 카드가 BAND만큼 길어진다(700×(1000+BAND)). 끼운 띠는 그림창 아래 테두리 한 줄을 세로로 늘려 채우고
+ * 칸 색은 그 카드의 테두리 짙은 색을 따른다. 좌표는 700 폭 기준이고 그림 크기에 맞춰 늘린다.
  * @param {CanvasImageSource & { width: number, height: number }} image  같은 종류의 카드 그림
  * @param {ReturnType<typeof parseKiboTable>[number]} kibo
  * @returns {HTMLCanvasElement}
  */
 export function drawKiboCard(image, kibo) {
+  const iw = image.naturalWidth ?? image.width, ih = image.naturalHeight ?? image.height;
+  const k = iw / 700;                                   // 그림 px / 700 폭 좌표
+  const cut = Math.round(CARD.CUT * k), band = Math.round(CARD.BAND * k);
   const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth ?? image.width;
-  canvas.height = image.naturalHeight ?? image.height;
+  canvas.width = iw;
+  canvas.height = ih + band;
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  ctx.scale(canvas.width / 700, canvas.width / 700);
-  drawPanel(ctx, kibo, 44, 132);
+  ctx.drawImage(image, 0, 0, iw, cut, 0, 0, iw, cut);                       // 그림창까지
+  ctx.drawImage(image, 0, cut, iw, 1, 0, cut, iw, band);                    // 테두리 한 줄을 늘려 띠로
+  ctx.drawImage(image, 0, cut, iw, ih - cut, 0, cut + band, iw, ih - cut);  // 이름판 아래
+  // 칸 색: 그림창 아래 테두리 선(가장 짙은 색)과 자른 줄(밝은 색)
+  const px = (y) => Array.from(ctx.getImageData(Math.round(350 * k), Math.round(y * k), 1, 1).data.slice(0, 3));
+  let deep = px(CARD.CUT - 18);
+  for (let y = CARD.CUT - 18; y < CARD.CUT; y++) { const c = px(y); if (c[0] + c[1] + c[2] < deep[0] + deep[1] + deep[2]) deep = c; }
+  const light = px(CARD.CUT + 1);
+  ctx.scale(k, k);
+  drawCardPanel(ctx, kibo, CARD.X, CARD.CUT + CARD.GAP, deep, light);
   return canvas;
+}
+
+// 카드 안 능력치 칸(700 폭 좌표). CUT: 그림창 아래 테두리와 이름판 사이 자를 줄, BAND: 끼우는 띠 높이
+export const CARD = { CUT: 930, GAP: 4, X: 30, W: 640, H: 280, BAND: 288 };
+
+/** 카드 속 능력치 칸: 이름·레벨, 전투력·태그, 능력치 3열 × 2줄, 스킬·특성 */
+function drawCardPanel(ctx, kibo, X, Y, deep, light) {
+  const { W, H } = CARD;
+  const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  ctx.textBaseline = 'middle';
+  roundRect(ctx, X, Y, W, H, 16);
+  ctx.fillStyle = rgb(deep.map((v) => v * 0.55), 0.96);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = rgb(light.map((v) => Math.min(255, v + 40)));
+  ctx.stroke();
+
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'left';
+  fitText(ctx, kibo.name, X + 20, Y + 32, W - 160, 32, 800);
+  if (kibo.level) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffe28a';
+    fitText(ctx, `Lv.${kibo.level}`, X + W - 20, Y + 32, 120, 28, 800);
+  }
+  ctx.textAlign = 'left';
+  let tx = X + 20;
+  const chip = (label, fill, ink, font, stroke) => {
+    ctx.font = font;
+    const w = ctx.measureText(label).width + 20;
+    if (tx + w > X + W - 16) return false;
+    roundRect(ctx, tx, Y + 56, w, 32, 7);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
+    ctx.fillStyle = ink;
+    ctx.fillText(label, tx + 10, Y + 73);
+    tx += w + 8;
+    return true;
+  };
+  if (kibo.power) {
+    const power = Number(kibo.power.replace(/\D/g, ''));
+    chip(`전투력 ${Number.isFinite(power) && power ? power.toLocaleString('en-US') : kibo.power}`, '#ffe28a', '#1f1a08', `800 21px ${FONT}`);
+  }
+  for (const tag of kibo.tags) if (!chip(tag, 'rgba(255,255,255,.14)', '#f2f7f4', `700 18px ${FONT}`, 'rgba(255,255,255,.5)')) break;
+
+  const cw = (W - 40 - 2 * 10) / 3;
+  kibo.stats.slice(0, 6).forEach((s, i) => {
+    const x = X + 20 + (i % 3) * (cw + 10);
+    const y = Y + 100 + Math.floor(i / 3) * 48;
+    roundRect(ctx, x, y, cw, 40, 7);
+    ctx.fillStyle = (i + Math.floor(i / 3)) % 2 ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.12)';
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,255,255,.72)';
+    ctx.font = `700 18px ${FONT}`;
+    ctx.fillText(s.label, x + 10, y + 21);
+    const grade = s.grade && GRADE_COLOR[s.grade] ? s.grade : '';
+    if (grade) {
+      roundRect(ctx, x + cw - 40, y + 7, 32, 26, 5);
+      ctx.fillStyle = GRADE_COLOR[grade];
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#1a1a1a';
+      ctx.font = `900 18px ${FONT}`;
+      ctx.fillText(grade, x + cw - 24, y + 21);
+    }
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#fff';
+    fitText(ctx, s.value, x + cw - (grade ? 48 : 10), y + 21, cw - 100, 23, 800);
+  });
+
+  ctx.textAlign = 'left';
+  let y = Y + 100 + 2 * 48 + 20;
+  const line = (head, text, color, px) => {
+    ctx.fillStyle = '#ffe28a';
+    ctx.font = `800 19px ${FONT}`;
+    ctx.fillText(head, X + 20, y);
+    ctx.fillStyle = color;
+    fitText(ctx, text, X + 68, y, W - 88, px, 700);
+    y += 32;
+  };
+  if (kibo.skill) line('스킬', kibo.skill, '#fff', 21);
+  if (kibo.traits.length) line('특성', kibo.traits.join(' · '), '#eef6f2', 19);
 }
 
 // 능력치 칸 크기(700 폭 카드 기준 좌표)
