@@ -394,7 +394,7 @@ $('detail-zoom').addEventListener('click', () => {
   const k = card.record?.kibo;
   const sub = k ? [starText(kiboStars(k)), k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ')
     : card.pack ? '계정 전용 카드' : card.builtin ? '기본 카드' : '';
-  const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k });
+  const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k, framed: !!(k || card.pack) });
   pushLayer(close);
 });
 // 카드를 끄는 손가락이 닫기로 읽히지 않게, 카드 바깥을 눌렀을 때만 닫는다

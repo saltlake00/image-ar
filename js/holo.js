@@ -6,7 +6,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /**
  * @param {HTMLElement} root   .holo-view (index.html)
- * @param {{ image: string, name: string, sub?: string, rare?: boolean }} card
+ * @param {{ image: string, name: string, sub?: string, rare?: boolean, framed?: boolean }} card
  * @returns {() => void}  닫기(정리)
  */
 export function openHolo(root, card) {
@@ -15,6 +15,7 @@ export function openHolo(root, card) {
   root.querySelector('.holo-name').textContent = card.name;
   root.querySelector('.holo-sub').textContent = card.sub ?? '';
   tilt.classList.toggle('rare', !!card.rare);
+  tilt.classList.toggle('framed', !!card.framed);   // 키보 카드 틀: 반짝임을 테두리(+능력치 칸)에만
   root.hidden = false;
 
   // x, y: 0~1 (카드 위 포인터 위치). 0.5, 0.5가 정면
