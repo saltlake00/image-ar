@@ -151,19 +151,34 @@ $('tagline').textContent = APP.tagline;
 
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 
+// 첫 화면 오른쪽에 실물 카드처럼 겹쳐 놓는 카드 석 장: 도감에서 만난 키보 → 내 카드 → 기본 카드 순
+function renderHero() {
+  const seen = loadSeen();
+  const pick = [
+    ...library.filter((c) => c.pack && seen[c.id]),
+    ...library.filter((c) => !c.pack && !c.builtin),
+    ...library.filter((c) => c.pack && !seen[c.id]),
+    ...library.filter((c) => c.builtin),
+  ].slice(0, 3);
+  $('hero-stack').dataset.n = pick.length;
+  $('hero-stack').replaceChildren(...pick.map((c) => el('img', { src: c.image, alt: '', decoding: 'async' })));
+}
+
 function renderGrid() {
   const grid = $('grid');
-  const tiles = library.map((card) => {
+  // 도감에 나오는 계정 전용 카드는 도감에서만 보여 준다 (같은 카드가 두 번 나오지 않게)
+  const mine = library.filter((c) => !c.pack);
+  const tiles = mine.map((card) => {
     const variant = activeVariant(card, settings);
+    const k = card.record?.kibo;
     const tile = el('button', { className: 'card' },
-      el('div', { className: 'card-img' },
-        el('img', { className: 'blur', src: card.image, alt: '', loading: 'lazy' }),
-        el('img', { src: card.image, alt: '', loading: 'lazy' }),
-      ),
-      el('span', { className: 'badge', textContent: variant.label }),
+      el('div', { className: 'card-img' }, el('img', { src: card.image, alt: '', loading: 'lazy' })),
       el('div', { className: 'card-meta' },
         el('b', { textContent: card.name }),
-        el('span', { textContent: card.builtin ? '기본 카드' : card.pack ? '계정 전용 카드' : ownerLabel(card.record) }),
+        el('span', { textContent: [
+          k ? starText(kiboStars(k)) : variant.label,
+          card.builtin ? '기본 카드' : ownerLabel(card.record),
+        ].filter(Boolean).join(' · ') }),
       ),
     );
     tile.addEventListener('click', () => openDetail(card));
@@ -171,14 +186,15 @@ function renderGrid() {
   });
 
   const add = el('button', { className: 'card add' },
-    el('div', { className: 'card-img' }, el('span', { className: 'plus', innerHTML: PLUS })),
-    el('div', { className: 'card-meta' }, el('b', { textContent: '카드 추가' }), el('span', { textContent: '내 이미지와 콘텐츠로' })),
+    el('div', { className: 'card-img' }, el('span', { className: 'plus', innerHTML: PLUS }), el('b', { textContent: '카드 추가' })),
+    el('div', { className: 'card-meta' }, el('span', { textContent: '내 이미지와 콘텐츠로' })),
   );
   add.addEventListener('click', () => openEditor(null));
 
   grid.replaceChildren(...tiles, add);
-  $('card-count').textContent = `${library.length}장`;
+  $('card-count').textContent = `${mine.length}장`;
   renderDex();
+  renderHero();
 }
 
 const STAMP_OPTIONS = { on: { label: '넣기' }, off: { label: '빼기' } };
@@ -191,11 +207,11 @@ function renderDex() {
   $('dex').hidden = !species.length;
   if (!species.length) return;
   const d = dexEntries(species, library, loadSeen());
-  $('dex-count').textContent = `${d.seen}/${d.total}`;
-  $('dex-fill').style.width = `${(d.seen / d.total) * 100}%`;
+  $('dex-count').replaceChildren(el('b', { textContent: String(d.seen).padStart(2, '0') }), ` / ${d.total}`);
+  $('dex-bar').replaceChildren(...d.entries.map((e) => el('i', { className: e.owned.length ? 'owned' : e.seen ? 'seen' : '' })));
   $('dex-note').textContent = d.seen === d.total
     ? `${d.total}종을 모두 만났어요! 내 키보 카드 ${d.owned}종`
-    : `카드를 비추면 도감에 올라가요 · 만난 키보 ${d.seen}종 · 내 키보 카드 ${d.owned}종`;
+    : `카드를 비추면 도감에 올라가요. 내 키보 카드 ${d.owned}종`;
   $('dex-grid').replaceChildren(...d.entries.map((e) => {
     const lv = e.best?.record.kibo.level;
     const cell = el('button', { className: `dex-cell ${e.seen ? 'seen' : 'unseen'}${e.owned.length ? ' owned' : ''}`, type: 'button' },
@@ -810,6 +826,7 @@ function discover(card) {
   box.querySelector('.discover-tag').textContent = d.seen > before ? '새로 발견!' : '첫 스캔!';
   $('discover-name').textContent = hit.species.name;
   $('discover-sub').textContent = `키보 도감 ${d.seen}/${d.total}`;
+  box.querySelector('.discover-tag').dataset.no = hit.species.number != null ? `No.${String(hit.species.number).padStart(2, '0')}` : '';
   box.classList.remove('out');
   box.hidden = false;
   navigator.vibrate?.(40);

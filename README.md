@@ -287,3 +287,13 @@ npm test                          # 서버 시험 (약 1분, 8788·8799 포트�
 - 서버가 있는 배포 주소: https://image-ar.image-ar.workers.dev (`npm run deploy`로 올립니다. 스키마를 바꿨으면 `npm run db:remote`를 먼저 합니다)
 - **PC 없이 배포**: 비공개 저장소 `saltlake00/azur-kibo-models`의 Actions 「image-ar 배포」가 이 저장소(기본 `server-account`)와 그 저장소의 `pack/`·`models/`를 합쳐 DB 맞추기와 배포를 합니다. `pack/cards.json`이 쓰는 파일이 하나라도 없으면 멈춥니다. 비밀값 `CLOUDFLARE_API_TOKEN`·`CLOUDFLARE_ACCOUNT_ID`는 그 저장소에 둡니다.
 - 설계와 배포 순서는 위키 `gamedev/image-ar/서버-계정-작업-계획.md`에 있습니다.
+
+## 화면 디자인 규칙 (2026-12 개편)
+
+흔한 「AI가 만든 듯한」 화면(보라·무지개 그라데이션, 유리 효과, 빛번짐, 똑같은 상자 격자)을 피하려고 정한 규칙. `css/app.css` 맨 위 설명과 같다.
+
+- 콘셉트는 「카드 실물 + 도감 표본 꼬리표」. 카드는 상자에 넣지 않고 실물 비율(7:10)·작은 모서리로 보여 준다.
+- 색: 초록빛 먹색 바탕 `#0e100f`, 상아색 글자 `#ece6d6`, 강조색은 꼬리표 노랑 `#f2c230` 하나. 노랑은 주요 버튼·내 카드 보유·새로 발견에만 쓴다.
+- 글꼴: 한글은 Pretendard, 번호·개수는 `assets/fonts`의 Barlow Condensed(OFL).
+- 무지개 박은 「크게 보기」 홀로(`js/holo.js`)에만 남긴다. 카메라 위 버튼은 흐림 효과 없이 먹색 반투명 판.
+- 계정 전용 카드(도감 종류)는 도감에만 나오고 「내 카드」 격자에는 다시 나오지 않는다.

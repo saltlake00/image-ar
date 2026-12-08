@@ -8,9 +8,9 @@ function drawStamp(ctx, w, h, stamp) {
   const u = Math.min(w, h) / 390;              // 폰 세로 화면 폭 390px 기준 크기
   const pad = 14 * u, x = 16 * u;
   const lines = [
-    stamp.tag && { text: stamp.tag, size: 11.5 * u, weight: 800, holo: true },
+    stamp.tag && { text: stamp.tag, size: 11.5 * u, weight: 800, tagline: true },
     { text: stamp.title, size: 19 * u, weight: 800 },
-    stamp.sub && { text: stamp.sub, size: 12.5 * u, weight: 600, color: 'rgba(255,255,255,.75)' },
+    stamp.sub && { text: stamp.sub, size: 12.5 * u, weight: 600, color: 'rgba(236,230,214,.72)' },
   ].filter(Boolean);
   let bw = 0;
   for (const l of lines) {
@@ -23,19 +23,14 @@ function drawStamp(ctx, w, h, stamp) {
   const y = h - bh - 128 * u;                  // 촬영 버튼 위쪽
   ctx.save();
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, 14 * u); else ctx.rect(x, y, bw, bh);
-  ctx.fillStyle = 'rgba(12, 11, 20, .62)';
+  if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, 6 * u); else ctx.rect(x, y, bw, bh);
+  ctx.fillStyle = 'rgba(14, 16, 15, .74)';   // 앱 바탕색(css --bg)과 같은 먹색
   ctx.fill();
-  const holo = ctx.createLinearGradient(x, y, x + bw, y + bh);
-  [['#8ef3ff', 0], ['#b9a7ff', 0.38], ['#ffb1e1', 0.7], ['#ffe7a3', 1]].forEach(([col, at]) => holo.addColorStop(at, col));
-  ctx.lineWidth = 1.5 * u;
-  ctx.strokeStyle = holo;
-  ctx.stroke();
   ctx.textBaseline = 'top';
   let ty = y + pad * 0.8;
   for (const l of lines) {
     ctx.font = `${l.weight} ${l.size}px ${STAMP_FONT}`;
-    ctx.fillStyle = l.holo ? holo : l.color ?? '#fff';
+    ctx.fillStyle = l.tagline ? '#f2c230' : l.color ?? '#ece6d6';   // 태그 = 앱 강조색(노랑)
     ctx.fillText(l.text, x + pad, ty, bw - pad * 2);
     ty += lh(l);
   }
