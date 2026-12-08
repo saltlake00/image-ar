@@ -18,22 +18,15 @@ export function openHolo(root, card) {
   root.querySelector('.holo-sub').textContent = card.sub ?? '';
   tilt.classList.toggle('rare', !!card.rare);
   tilt.classList.toggle('framed', !!card.framed);   // 키보 카드 틀: 반짝임을 테두리(+능력치 칸)에만
-  // 내 키보 카드는 그림창 아래에 능력치 칸을 끼워 길어졌다(js/kibo.js CARD). 그림 높이로 마스크 위치를 잡는다
+  // 내 키보 카드는 그림창 아래쪽에 능력치 칸이 있다(js/kibo.js CARD). 광택을 그 칸에도 넣는다
   const img = root.querySelector('.holo-card img');
   const place = () => {
     if (!card.rare || !img.naturalWidth) return;
     const H = 700 * img.naturalHeight / img.naturalWidth;
-    tilt.style.aspectRatio = `700 / ${H.toFixed(1)}`;
-    tilt.style.width = `min(78vw, ${(64 * 700 / H).toFixed(2)}vh, 380px)`;
-    tilt.style.borderRadius = `4.5% / ${(3.2 * 1000 / H).toFixed(2)}%`;
     const box = (x, y, w, h) => `linear-gradient(#000 0 0) ${(x / (700 - w) * 100).toFixed(2)}% ${(y / (H - h) * 100).toFixed(2)}% / ${(w / 7).toFixed(2)}% ${(h / H * 100).toFixed(2)}% no-repeat`;
-    for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) {
-      el.style.setProperty('--win', box(18, 18, 664, 897));
-      el.style.setProperty('--panel', box(CARD.X, CARD.CUT + CARD.GAP, CARD.W, CARD.H));
-    }
+    for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) el.style.setProperty('--panel', box(CARD.X, CARD.Y, CARD.W, CARD.H));
   };
-  for (const p of ['aspect-ratio', 'width', 'border-radius']) tilt.style.removeProperty(p);
-  for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) { el.style.removeProperty('--win'); el.style.removeProperty('--panel'); }
+  for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) el.style.removeProperty('--panel');
   if (img.complete) place(); else img.addEventListener('load', place, { once: true });
   root.hidden = false;
 

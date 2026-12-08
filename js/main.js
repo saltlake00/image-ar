@@ -319,7 +319,7 @@ let rebuilding = false;
 const rebuildFailed = new Set();
 // 바탕 카드 그림(계정 전용 카드 묶음)이 바뀐 판. 바뀌면 이 기기에 이미 만든 내 키보 카드도 새 바탕으로 다시 그린다.
 //   1: 깎인 모서리   2: 둥근 모서리(2026-12-08)
-const KIBO_FRAME = 3;   // 1: 깎인 모서리  2: 둥근 모서리  3: 능력치 칸을 캐릭터 아래로(2026-12-08)
+const KIBO_FRAME = 3;   // 1: 깎인 모서리  2: 둥근 모서리  3: 54×86 비율·능력치 칸을 캐릭터 아래로(2026-12-08)
 async function refreshKiboFrames(species, findSpecies) {
   const old = (await listCards()).filter((r) => r.kibo && (r.frame ?? 1) < KIBO_FRAME && !rebuildFailed.has(r.id))
     .map((r) => ({ r, base: findSpecies(r.kibo.name, species) })).filter((j) => j.base);
@@ -430,7 +430,7 @@ $('detail-zoom').addEventListener('click', () => {
   const k = card.record?.kibo;
   const sub = k ? [starText(kiboStars(k)), k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ')
     : card.pack ? '계정 전용 카드' : card.builtin ? '기본 카드' : '';
-  const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k, framed: !!(k || card.pack) });
+  const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k && (card.record.frame ?? 1) >= KIBO_FRAME, framed: !!(k || card.pack) });
   pushLayer(close);
 });
 // 카드를 끄는 손가락이 닫기로 읽히지 않게, 카드 바깥을 눌렀을 때만 닫는다
@@ -691,7 +691,8 @@ async function makeKiboCard({ kibo, base }, files, onProgress, keep = null, redr
   const fileName = decodeURIComponent(model.src.split('/').pop());
   // 새 틀로 다시 그리기: 이름·주인·판 번호·띄울 콘텐츠 설정은 그대로, 그림과 인식 데이터만 바꾼다(계정에 보낼 것 없음)
   if (redraw) {
-    await putCard({ ...redraw, ...target, thumb: image, kibo: { ...redraw.kibo, aspect: canvas.height / canvas.width }, frame: KIBO_FRAME });
+    // 다시 그리는 사이 지워졌으면 되살리지 않고, 고친 이름·설정은 지금 값으로 둔다
+    await updateCard(redraw.id, (now) => now && { ...now, ...target, thumb: image, kibo: { ...now.kibo, aspect: canvas.height / canvas.width }, frame: KIBO_FRAME });
     return rateTarget(target.points, target.features);
   }
   await putCard({

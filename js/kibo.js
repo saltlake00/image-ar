@@ -139,9 +139,10 @@ function fitText(ctx, text, x, y, maxWidth, size, weight = 700) {
 }
 
 /**
- * 내 키보 카드 그림: 같은 종류 카드(700×1000 기준) 그림창 아래, 이름판 위에 능력치 칸을 끼워 넣는다.
- * 카드가 BAND만큼 길어진다(700×(1000+BAND)). 끼운 띠는 그림창 아래 테두리 한 줄을 세로로 늘려 채우고
- * 칸 색은 그 카드의 테두리 짙은 색을 따른다. 좌표는 700 폭 기준이고 그림 크기에 맞춰 늘린다.
+ * 내 키보 카드 그림: 같은 종류 카드(700×1115, 54×86mm)와 같은 크기·비율이다. 그림창 아래쪽에 능력치 칸을 두고,
+ * 그림창 내용(배경·캐릭터)은 칸 위 자리에 맞게 줄여 가운데에 놓는다. 줄어 남는 양옆은 같은 배경을
+ * 흐리게 깔고 경계를 부드럽게 섞는다. 오른쪽 위 속성 배지는 원래 자리·크기로 다시 얹는다.
+ * 좌표는 700 폭 기준이고 그림 크기에 맞춰 늘린다.
  * @param {CanvasImageSource & { width: number, height: number }} image  같은 종류의 카드 그림
  * @param {ReturnType<typeof parseKiboTable>[number]} kibo
  * @returns {HTMLCanvasElement}
@@ -149,26 +150,62 @@ function fitText(ctx, text, x, y, maxWidth, size, weight = 700) {
 export function drawKiboCard(image, kibo) {
   const iw = image.naturalWidth ?? image.width, ih = image.naturalHeight ?? image.height;
   const k = iw / 700;                                   // 그림 px / 700 폭 좌표
-  const cut = Math.round(CARD.CUT * k), band = Math.round(CARD.BAND * k);
   const canvas = document.createElement('canvas');
   canvas.width = iw;
-  canvas.height = ih + band;
+  canvas.height = ih;
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, 0, 0, iw, cut, 0, 0, iw, cut);                       // 그림창까지
-  ctx.drawImage(image, 0, cut, iw, 1, 0, cut, iw, band);                    // 테두리 한 줄을 늘려 띠로
-  ctx.drawImage(image, 0, cut, iw, ih - cut, 0, cut + band, iw, ih - cut);  // 이름판 아래
-  // 칸 색: 그림창 아래 테두리 선(가장 짙은 색)과 자른 줄(밝은 색)
+  ctx.drawImage(image, 0, 0, iw, ih);
   const px = (y) => Array.from(ctx.getImageData(Math.round(350 * k), Math.round(y * k), 1, 1).data.slice(0, 3));
-  let deep = px(CARD.CUT - 18);
-  for (let y = CARD.CUT - 18; y < CARD.CUT; y++) { const c = px(y); if (c[0] + c[1] + c[2] < deep[0] + deep[1] + deep[2]) deep = c; }
-  const light = px(CARD.CUT + 1);
+  let deep = px(WIN.Y + WIN.H - 6);                     // 그림창 아래 테두리 선(가장 짙은 색)
+  for (let y = WIN.Y + WIN.H - 6; y < WIN.Y + WIN.H + 12; y++) { const c = px(y); if (c[0] + c[1] + c[2] < deep[0] + deep[1] + deep[2]) deep = c; }
+  const light = px(WIN.Y + WIN.H + 13);
+
   ctx.scale(k, k);
-  drawCardPanel(ctx, kibo, CARD.X, CARD.CUT + CARD.GAP, deep, light);
+  ctx.save();
+  roundRect(ctx, WIN.X, WIN.Y, WIN.W, WIN.H, WIN.R);
+  ctx.clip();
+  // 바탕: 그림창 위쪽 배경을 흐리게 크게
+  // (ctx.filter는 사파리에서 안 될 수 있어 아주 작게 줄였다 늘리는 방법으로 흐린다)
+  const small = document.createElement('canvas');
+  small.width = 24; small.height = 36;
+  small.getContext('2d').drawImage(image, WIN.X * k, WIN.Y * k, WIN.W * k, (CARD.Y - WIN.Y) * k, 0, 0, 24, 36);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(small, WIN.X, WIN.Y, WIN.W, WIN.H);
+  // 그림창 전체를 칸 위 자리에 맞게 줄여 가운데에(양옆 경계는 투명하게 섞는다)
+  const s = (CARD.Y - 8 - WIN.Y) / ART.H, w = WIN.W * s, h = ART.H * s, x0 = 350 - w / 2;
+  const art = document.createElement('canvas');
+  art.width = Math.round(w * k); art.height = Math.round(h * k);
+  const a = art.getContext('2d');
+  a.drawImage(image, WIN.X * k, ART.Y * k, WIN.W * k, ART.H * k, 0, 0, art.width, art.height);
+  const fade = a.createLinearGradient(0, 0, art.width, 0), f = 36 / w;
+  fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(f, '#000'); fade.addColorStop(1 - f, '#000'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+  a.globalCompositeOperation = 'destination-in';
+  a.fillStyle = fade;
+  a.fillRect(0, 0, art.width, art.height);
+  // 줄인 그림 속 속성 배지는 지운다(원래 크기 배지를 원래 자리에 다시 얹는다)
+  a.globalCompositeOperation = 'destination-out';
+  const bx = (BADGE.X - WIN.X) * s * k, by = (BADGE.Y - ART.Y) * s * k, br = BADGE.R * s * k;
+  const hole = a.createRadialGradient(bx, by, br * 0.8, bx, by, br * 1.25);
+  hole.addColorStop(0, '#000'); hole.addColorStop(1, 'rgba(0,0,0,0)');
+  a.fillStyle = hole;
+  a.fillRect(bx - br * 1.3, by - br * 1.3, br * 2.6, br * 2.6);
+  ctx.drawImage(art, x0, WIN.Y, w, h);
+  // 속성 배지: 원래 그림에서 원래 자리로
+  ctx.beginPath();
+  ctx.arc(BADGE.X, BADGE.Y, BADGE.R, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(image, (BADGE.X - BADGE.R) * k, (BADGE.Y - BADGE.R) * k, BADGE.R * 2 * k, BADGE.R * 2 * k, BADGE.X - BADGE.R, BADGE.Y - BADGE.R, BADGE.R * 2, BADGE.R * 2);
+  ctx.restore();
+  drawCardPanel(ctx, kibo, CARD.X, CARD.Y, deep, light);
   return canvas;
 }
 
-// 카드 안 능력치 칸(700 폭 좌표). CUT: 그림창 아래 테두리와 이름판 사이 자를 줄, BAND: 끼우는 띠 높이
-export const CARD = { CUT: 930, GAP: 4, X: 30, W: 640, H: 280, BAND: 288 };
+// 700×1115(54×86mm) 카드 좌표. WIN: 그림창, ART: 줄여 옮길 그림창 윗부분(번호표·클로버가 있는 아래 띠는 뺀다),
+// BADGE: 속성 배지(그림자 포함), CARD: 능력치 칸(그림창 아래쪽)
+const WIN = { X: 18, Y: 18, W: 664, H: 1015, R: 26 };
+const ART = { Y: 18, H: 887 };
+const BADGE = { X: 626, Y: 78, R: 50 };
+export const CARD = { X: 30, Y: 781, W: 640, H: 244 };
 
 /** 카드 속 능력치 칸: 이름·레벨, 전투력·태그, 능력치 3열 × 2줄, 스킬·특성 */
 function drawCardPanel(ctx, kibo, X, Y, deep, light) {
@@ -184,11 +221,11 @@ function drawCardPanel(ctx, kibo, X, Y, deep, light) {
 
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'left';
-  fitText(ctx, kibo.name, X + 20, Y + 32, W - 160, 32, 800);
+  fitText(ctx, kibo.name, X + 20, Y + 28, W - 160, 30, 800);
   if (kibo.level) {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffe28a';
-    fitText(ctx, `Lv.${kibo.level}`, X + W - 20, Y + 32, 120, 28, 800);
+    fitText(ctx, `Lv.${kibo.level}`, X + W - 20, Y + 28, 120, 26, 800);
   }
   ctx.textAlign = 'left';
   let tx = X + 20;
@@ -196,12 +233,12 @@ function drawCardPanel(ctx, kibo, X, Y, deep, light) {
     ctx.font = font;
     const w = ctx.measureText(label).width + 20;
     if (tx + w > X + W - 16) return false;
-    roundRect(ctx, tx, Y + 56, w, 32, 7);
+    roundRect(ctx, tx, Y + 50, w, 30, 7);
     ctx.fillStyle = fill;
     ctx.fill();
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
     ctx.fillStyle = ink;
-    ctx.fillText(label, tx + 10, Y + 73);
+    ctx.fillText(label, tx + 10, Y + 66);
     tx += w + 8;
     return true;
   };
@@ -214,8 +251,8 @@ function drawCardPanel(ctx, kibo, X, Y, deep, light) {
   const cw = (W - 40 - 2 * 10) / 3;
   kibo.stats.slice(0, 6).forEach((s, i) => {
     const x = X + 20 + (i % 3) * (cw + 10);
-    const y = Y + 100 + Math.floor(i / 3) * 48;
-    roundRect(ctx, x, y, cw, 40, 7);
+    const y = Y + 90 + Math.floor(i / 3) * 44;
+    roundRect(ctx, x, y, cw, 38, 7);
     ctx.fillStyle = (i + Math.floor(i / 3)) % 2 ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.12)';
     ctx.fill();
     ctx.textAlign = 'left';
@@ -238,14 +275,14 @@ function drawCardPanel(ctx, kibo, X, Y, deep, light) {
   });
 
   ctx.textAlign = 'left';
-  let y = Y + 100 + 2 * 48 + 20;
+  let y = Y + 90 + 2 * 44 + 18;
   const line = (head, text, color, px) => {
     ctx.fillStyle = '#ffe28a';
     ctx.font = `800 19px ${FONT}`;
     ctx.fillText(head, X + 20, y);
     ctx.fillStyle = color;
     fitText(ctx, text, X + 68, y, W - 88, px, 700);
-    y += 32;
+    y += 29;
   };
   if (kibo.skill) line('스킬', kibo.skill, '#fff', 21);
   if (kibo.traits.length) line('특성', kibo.traits.join(' · '), '#eef6f2', 19);
