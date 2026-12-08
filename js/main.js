@@ -317,11 +317,47 @@ async function sync() {
 // 이 기기에서 그림과 인식 데이터를 다시 만든다(한 장에 약 10초). 만든 카드는 서버 카드와 같은 id라 다시 올라가지 않는다.
 let rebuilding = false;
 const rebuildFailed = new Set();
+// 바탕 카드 그림(계정 전용 카드 묶음)이 바뀐 판. 바뀌면 이 기기에 이미 만든 내 키보 카드도 새 바탕으로 다시 그린다.
+//   1: 깎인 모서리   2: 둥근 모서리(2026-12-08)
+const KIBO_FRAME = 2;
+async function refreshKiboFrames(species, findSpecies) {
+  const old = (await listCards()).filter((r) => r.kibo && (r.frame ?? 1) < KIBO_FRAME && !rebuildFailed.has(r.id))
+    .map((r) => ({ r, base: findSpecies(r.kibo.name, species) })).filter((j) => j.base);
+  if (!old.length) return 0;
+  const files = new Map();
+  const bar = $('kibo-restore');
+  let made = 0;
+  for (const [i, { r, base }] of old.entries()) {
+    if (busy || !$('ar').hidden) break;
+    const head = `새 카드 틀로 내 키보 카드를 다시 그리는 중… ${i + 1}/${old.length} ${r.name}`;
+    bar.hidden = false;
+    $('kibo-restore-text').textContent = head;
+    try {
+      await makeKiboCard({ kibo: r.kibo, base }, files,
+        (p) => { $('kibo-restore-text').textContent = `${head} ${Math.round(p)}%`; }, null, r);
+      made += 1;
+    } catch (e) {
+      console.warn('키보 카드를 새 틀로 다시 그리지 못했습니다:', r.name, e);
+      rebuildFailed.add(r.id);
+    }
+  }
+  bar.hidden = true;
+  return made;
+}
+
 async function rebuildKibo() {
   if (rebuilding || busy || !user || !$('ar').hidden) return;
   const species = library.filter((c) => c.pack);
   if (!species.length) return;
   const { findSpecies } = await import('./kibo.js');
+  rebuilding = true;
+  let redrawn = 0;
+  try { redrawn = await refreshKiboFrames(species, findSpecies); } finally { rebuilding = false; }
+  if (redrawn) {
+    toast(`내 키보 카드 ${redrawn}장을 새 카드 틀로 다시 그렸어요. 인쇄한 카드는 새로 뽑아 주세요`, 4500);
+    await refresh();
+    return;                 // refresh()가 다시 불러 계정 카드 만들기를 이어 간다
+  }
   const jobs = remoteOnly.filter((c) => c.kibo && !rebuildFailed.has(c.id))
     .map((c) => ({ c, base: findSpecies(c.kibo.name, species) })).filter((j) => j.base);
   if (!jobs.length) return;
@@ -635,7 +671,7 @@ $('kibo-file').addEventListener('change', async (e) => {
 
 // 한 줄 → 카드 한 장. 같은 종류의 그림·모델은 한 번만 내려받는다.
 // keep: 계정에서 받아 다시 만들 때 서버 카드의 id·만든 때·revision을 그대로 쓴다
-async function makeKiboCard({ kibo, base }, files, onProgress, keep = null) {
+async function makeKiboCard({ kibo, base }, files, onProgress, keep = null, redraw = null) {
   const { drawKiboCard } = await import('./kibo.js');
   const model = base.variants[0].contents[0];
   if (!files.has(base.id)) {
@@ -653,7 +689,13 @@ async function makeKiboCard({ kibo, base }, files, onProgress, keep = null) {
   const { compileTarget, rateTarget } = await compileModule();
   const target = await compileTarget(image, onProgress);
   const fileName = decodeURIComponent(model.src.split('/').pop());
+  // 새 틀로 다시 그리기: 이름·주인·판 번호·띄울 콘텐츠 설정은 그대로, 그림과 인식 데이터만 바꾼다(계정에 보낼 것 없음)
+  if (redraw) {
+    await putCard({ ...redraw, ...target, thumb: image, kibo: { ...redraw.kibo, aspect: canvas.height / canvas.width }, frame: KIBO_FRAME });
+    return rateTarget(target.points, target.features);
+  }
   await putCard({
+    frame: KIBO_FRAME,
     id: keep?.id ?? newId(),
     created: keep?.createdAt ?? Date.now(),
     name: keep?.name ?? kibo.name,
