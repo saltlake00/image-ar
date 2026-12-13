@@ -273,7 +273,7 @@ async function main() {
     console.log('정적 파일과 가린 파일');
     check('/ 200', (await fetch2(BASE + '/')).status === 200);
     check('/js/store.js 200', (await fetch2(BASE + '/js/store.js')).status === 200);
-    for (const p of ['/server/worker.js', '/server/migrations/0001_init.sql', '/wrangler.jsonc', '/package.json', '/package-lock.json', '/.dev.vars.example', '/.dev.vars.probe', '/test/run.mjs', '/.gitignore', '/.assetsignore', '/node_modules/wrangler/package.json', '/.wrangler/probe.txt']) {
+    for (const p of ['/server/worker.js', '/tools/card-generator/app.js', '/tools/card-generator/build.mjs', '/tools/card-generator/index.html', '/server/migrations/0001_init.sql', '/wrangler.jsonc', '/package.json', '/package-lock.json', '/.dev.vars.example', '/.dev.vars.probe', '/test/run.mjs', '/.gitignore', '/.assetsignore', '/node_modules/wrangler/package.json', '/.wrangler/probe.txt']) {
       check(`${p} 404`, (await fetch2(BASE + p)).status === 404);
     }
 

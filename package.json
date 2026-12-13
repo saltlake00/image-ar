@@ -10,7 +10,11 @@
     "test": "node test/run.mjs",
     "test:bundle": "node test/bundle.mjs",
     "test:kibo": "node test/kibo.mjs",
-    "test:dex": "node test/dex.mjs"
+    "test:dex": "node test/dex.mjs",
+    "cards:import": "node tools/card-generator/import.mjs",
+    "cards:build": "node tools/card-generator/build.mjs",
+    "cards:studio": "node tools/card-generator/serve.mjs",
+    "test:generator": "node --test test/card-generator.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.171.0"

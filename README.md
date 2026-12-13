@@ -7,6 +7,25 @@
 - 이미지 인식: [MindAR](https://github.com/hiukim/mind-ar-js) 1.2.5
 - 빌드 도구·서버가 필요 없습니다. 정적 파일만 있으면 됩니다.
 
+## 키보 카드 생성기
+
+카드 재현 공방 소스는 이 프로젝트의 `tools/card-generator/`에 있습니다. 이색 그림·흰 프레임·반짝·별빛·선택 외곽선, 한국어 키보 검색과 PNG 저장을 지원합니다.
+
+```powershell
+npm run cards:studio
+```
+
+브라우저에서 `http://127.0.0.1:8141`을 엽니다. 별도 HTML로 만들려면 `npm run cards:build`를 실행하고, 생성된 `private/card-generator/카드-재현-공방.html`을 엽니다.
+
+원본 이미지 데이터는 `private/card-generator/data.json`에 있으며 Git에 넣지 않습니다. 다른 PC의 새 체크아웃에서는 기존 독립 공방 HTML을 한 번 가져옵니다.
+
+```powershell
+npm run cards:import -- "카드-재현-공방.html 경로"
+npm run cards:build
+```
+
+소스와 실행 도구는 프로젝트에 포함되며, 위키나 외부 Python 스크립트 없이 실행합니다. 생성된 PNG는 앱의 카드 추가에서 사용할 수 있습니다. 도구 사용법과 재현 한계는 [카드 생성기 설명](tools/card-generator/README.md)을 참고하세요. 이 도구를 넣는 작업에서는 서비스를 배포하지 않았습니다.
+
 ## 화면 구성
 
 | 화면 | 하는 일 |
