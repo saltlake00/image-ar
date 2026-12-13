@@ -2,8 +2,6 @@
 // 실물 홀로 카드를 손에 들고 비춰 보는 느낌을 흉내 낸 것. 방식은 pokemon-cards-css(simeydotme)의
 // 「포인터 위치 → CSS 변수 → 그라데이션 위치·혼합 모드」를 따랐고, 그림은 쓰지 않고 그라데이션만 쓴다.
 
-import { CARD } from './kibo.js';
-
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /**
@@ -17,19 +15,10 @@ export function openHolo(root, card) {
   root.querySelector('.holo-name').textContent = card.name;
   root.querySelector('.holo-sub').textContent = card.sub ?? '';
   tilt.classList.toggle('rare', !!card.rare);
-  tilt.classList.toggle('framed', !!card.framed);   // 키보 카드 틀: 반짝임을 테두리(+능력치 칸)에만
-  // 내 키보 카드는 그림창 아래쪽에 능력치 칸이 있다(js/kibo.js CARD). 광택을 그 칸에도 넣는다
+  tilt.classList.toggle('framed', !!card.framed);   // 키보 카드 틀: 반짝임을 테두리에만
   const img = root.querySelector('.holo-card img');
-  const place = () => {
-    if (!img.naturalWidth) return;
-    tilt.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;   // 비율이 다른 옛 카드도 잘리지 않게
-    if (!card.rare) return;
-    const H = 700 * img.naturalHeight / img.naturalWidth;
-    const box = (x, y, w, h) => `linear-gradient(#000 0 0) ${(x / (700 - w) * 100).toFixed(2)}% ${(y / (H - h) * 100).toFixed(2)}% / ${(w / 7).toFixed(2)}% ${(h / H * 100).toFixed(2)}% no-repeat`;
-    for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) el.style.setProperty('--panel', box(CARD.X, CARD.Y, CARD.W, CARD.H));
-  };
+  const place = () => { if (img.naturalWidth) tilt.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`; };   // 비율이 다른 옛 카드도 잘리지 않게
   tilt.style.removeProperty('aspect-ratio');
-  for (const el of tilt.querySelectorAll('.holo-shine, .holo-glare')) el.style.removeProperty('--panel');
   if (img.complete) place(); else img.addEventListener('load', place, { once: true });
   root.hidden = false;
 

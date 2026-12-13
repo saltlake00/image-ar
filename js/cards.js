@@ -67,6 +67,7 @@ export async function loadLibrary(pack = []) {
       name: r.name,
       builtin: false,
       image: blobUrl(r.thumb),
+      back: r.back ? blobUrl(r.back) : null,       // 내 키보 카드 뒷면(능력치 칸)
       rotation: 0,
       record: r,
       variants: userVariants(r, blobUrl(r.content.blob)),

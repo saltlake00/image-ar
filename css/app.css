@@ -525,22 +525,14 @@ body.in-ar .toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
   background: radial-gradient(farthest-corner circle at var(--mx) var(--my), rgba(255,255,255,.75) 0%, rgba(255,255,255,.12) 28%, rgba(0,0,0,.35) 90%);
   mix-blend-mode: overlay; opacity: calc(.35 + var(--hyp) * .8);
 }
-/* 키보 카드(700×1115 = 54×86mm 틀): 반짝임·빛 반사를 그림 창 바깥 테두리·이름판에만.
-   그림 창 = x 18~682, y 18~1033 (700×1115 기준). 내 키보 카드(.rare)는 그림창 아래쪽 능력치 칸(js/kibo.js CARD)도
-   더한다. 그 위치는 js/holo.js가 --panel로 넣는다.
-   층은 위에서부터 [능력치 칸, 그림 창, 전체] → 전체에서 그림 창을 빼고(exclude) 능력치 칸을 더한다(add) */
+/* 키보 카드(카드 생성기의 게임 카드 틀, 300×460 비율): 반짝임·빛 반사를 그림 창 바깥 테두리에만.
+   그림 창 = x 16~283, y 22~423 (300×460 기준, tools/card-generator/renderer.js). 전체에서 그림 창을 뺀다(exclude) */
 .holo-card.framed .holo-shine, .holo-card.framed .holo-glare {
-  --win: linear-gradient(#000 0 0) 50% 18% / 94.86% 91.03% no-repeat;
+  --win: linear-gradient(#000 0 0) 48.48% 37.29% / 89% 87.17% no-repeat;
   --all: linear-gradient(#000 0 0) 0 0 / 100% 100% no-repeat;
   -webkit-mask: var(--win), var(--all);
   -webkit-mask-composite: xor;
   mask: var(--win) exclude, var(--all);
-}
-.holo-card.framed.rare .holo-shine, .holo-card.framed.rare .holo-glare {
-  --panel: linear-gradient(#000 0 0) 50% 89.67% / 91.43% 21.88% no-repeat;   /* 그림을 읽기 전 기본값(js/kibo.js CARD) */
-  -webkit-mask: var(--panel), var(--win), var(--all);
-  -webkit-mask-composite: source-over, xor;
-  mask: var(--panel) add, var(--win) exclude, var(--all);
 }
 .holo-caption { display: grid; justify-items: center; gap: 4px; padding-top: 22px; text-align: center; }
 .holo-caption b { font-size: 21px; font-weight: 800; letter-spacing: -.03em; }

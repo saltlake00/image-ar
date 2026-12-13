@@ -9,9 +9,9 @@ import {
 } from './store.js';
 import { accountReady, onAccountChange, recheckAccount } from './account.js';
 import { syncCards, adoptCards } from './sync.js';
-import { loadPack } from './pack.js';
+import { loadPack, packMind } from './pack.js';
 import { dexEntries, loadSeen, markSeen, speciesOf } from './dex.js';
-import { kiboStars, starText } from './kibo.js';
+import { kiboStars, starText, findSpecies } from './kibo.js';
 import { openHolo } from './holo.js';
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
@@ -319,7 +319,7 @@ let rebuilding = false;
 const rebuildFailed = new Set();
 // 바탕 카드 그림(계정 전용 카드 묶음)이 바뀐 판. 바뀌면 이 기기에 이미 만든 내 키보 카드도 새 바탕으로 다시 그린다.
 //   1: 깎인 모서리   2: 둥근 모서리(2026-12-08)
-const KIBO_FRAME = 4;   // 1: 깎인 모서리  2: 둥근 모서리  3: (배포 안 됨) 4: 54×86 비율·능력치 칸을 캐릭터 아래로(2026-12-08)
+const KIBO_FRAME = 5;   // 1: 깎인 모서리  2: 둥근 모서리  3: (배포 안 됨) 4: 54×86 비율·능력치 칸을 캐릭터 아래로  5: 카드 생성기 게임 카드 앞면 + 능력치 뒷면
 async function refreshKiboFrames(species, findSpecies) {
   const old = (await listCards()).filter((r) => r.kibo && (r.frame ?? 1) < KIBO_FRAME && !rebuildFailed.has(r.id))
     .map((r) => ({ r, base: findSpecies(r.kibo.name, species) })).filter((j) => j.base);
@@ -430,7 +430,7 @@ $('detail-zoom').addEventListener('click', () => {
   const k = card.record?.kibo;
   const sub = k ? [starText(kiboStars(k)), k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ')
     : card.pack ? '계정 전용 카드' : card.builtin ? '기본 카드' : '';
-  const close = openHolo($('holo'), { image: card.image, name: card.name, sub, rare: !!k && (card.record.frame ?? 1) >= KIBO_FRAME, framed: !!(k || card.pack) });
+  const close = openHolo($('holo'), { image: detailImage(), name: card.name, sub, rare: !!k && (card.record.frame ?? 1) >= KIBO_FRAME, framed: !detailBack && !!(k || card.pack) });
   pushLayer(close);
 });
 // 카드를 끄는 손가락이 닫기로 읽히지 않게, 카드 바깥을 눌렀을 때만 닫는다
@@ -438,11 +438,20 @@ $('holo').addEventListener('click', (e) => { if (!e.target.closest('.holo-card')
 
 // ───────── 카드 상세 ─────────
 let detailCard = null;
+let detailBack = false;          // 내 키보 카드: 뒷면(능력치 칸)을 보는 중
+const detailImage = () => (detailBack && detailCard.back ? detailCard.back : detailCard.image);
+function showSide(backSide) {
+  detailBack = backSide && !!detailCard.back;
+  $('detail-img').src = detailImage();
+  $('detail-open').href = detailImage();
+  $('detail-flip').hidden = !detailCard.back;
+  $('detail-flip').textContent = detailBack ? '앞면 보기' : '뒷면 보기';
+}
 function openDetail(card) {
   detailCard = card;
   $('detail-img').src = card.image;
   $('detail-name').textContent = card.name;
-  $('detail-open').href = card.image;
+  showSide(false);
   $('detail-preview').href = `./preview.html?card=${encodeURIComponent(card.id)}`;
   const locked = lockedCard(card.record);
   $('detail-own').hidden = card.builtin || card.pack || locked;
@@ -483,17 +492,19 @@ $('detail-open').addEventListener('click', async (e) => {
   const card = detailCard;
   try {
     if (card.record) {
-      const file = new File([card.record.thumb], `${card.name}.jpg`, { type: 'image/jpeg' });
+      const blob = detailBack && card.record.back ? card.record.back : card.record.thumb;
+      const file = new File([blob], `${card.name}${detailBack ? ' 뒷면' : ''}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: blob.type || 'image/jpeg' });
       if (!navigator.canShare?.({ files: [file] })) throw new Error('파일 공유 불가');
       await navigator.share({ files: [file], title: card.name });
     } else {
       await navigator.share({ title: card.name, url: new URL(card.image, location.href).href });
     }
   } catch (err) {
-    if (err.name !== 'AbortError') window.open(card.image, '_blank', 'noopener');
+    if (err.name !== 'AbortError') window.open(detailImage(), '_blank', 'noopener');
   }
 });
 
+$('detail-flip').addEventListener('click', () => showSide(!detailBack));
 $('detail-edit').addEventListener('click', () => { $('sheet-card').hidden = true; openEditor(detailCard.record, true); });
 $('detail-delete').addEventListener('click', async () => {
   if (!confirm(`'${detailCard.name}' 카드를 삭제할까요? 되돌릴 수 없어요.`)) return;
@@ -672,27 +683,36 @@ $('kibo-file').addEventListener('change', async (e) => {
 // 한 줄 → 카드 한 장. 같은 종류의 그림·모델은 한 번만 내려받는다.
 // keep: 계정에서 받아 다시 만들 때 서버 카드의 id·만든 때·revision을 그대로 쓴다
 async function makeKiboCard({ kibo, base }, files, onProgress, keep = null, redraw = null) {
-  const { drawKiboCard } = await import('./kibo.js');
+  const { drawKiboBack } = await import('./kibo.js');
   const model = base.variants[0].contents[0];
   if (!files.has(base.id)) {
     files.set(base.id, (async () => {
       const [imgRes, modelRes] = await Promise.all([fetch(base.image), fetch(model.src)]);
       if (!imgRes.ok || !modelRes.ok) throw new Error(`${base.name} 카드 파일을 내려받지 못했어요.`);
-      return { image: await createImageBitmap(await imgRes.blob()), model: await modelRes.blob() };
+      const front = await imgRes.blob();
+      return { front, image: await createImageBitmap(front), model: await modelRes.blob() };
     })());
     files.get(base.id).catch(() => files.delete(base.id));
   }
   const src = await files.get(base.id);
-  const canvas = drawKiboCard(src.image, kibo);
-  const image = await new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('그림을 만들지 못했어요.'))), 'image/png'));
-  const { compileTarget, rateTarget } = await compileModule();
-  const target = await compileTarget(image, onProgress);
+  // 앞면 = 같은 종류 카드 그림 그대로(AR 인식용), 뒷면 = 능력치 칸
+  const image = src.front;
+  const canvas = drawKiboBack(kibo, src.image.width, src.image.height, base.name);
+  const back = await new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('뒷면 그림을 만들지 못했어요.'))), 'image/png'));
+  const { compileTarget, importTarget, rateTarget } = await compileModule();
+  // 앞면이 종류 카드와 같으므로 그 인식 데이터를 그대로 쓴다(못 쓰면 새로 만든다)
+  let target = null;
+  if (base.pack) {
+    try { target = await importTarget(image, new Uint8Array(await packMind(base))); } catch { target = null; }
+  }
+  target ??= await compileTarget(image, onProgress);
+  onProgress(100);
   const fileName = decodeURIComponent(model.src.split('/').pop());
   // 새 틀로 다시 그리기: 이름·주인·판 번호·띄울 콘텐츠 설정은 그대로, 그림과 인식 데이터만 바꾼다(계정에 보낼 것 없음)
   if (redraw) {
     // 다시 그리는 사이 지워졌으면 되살리지 않고, 고친 이름·설정은 지금 값으로 둔다
-    await updateCard(redraw.id, (now) => now && { ...now, ...target, thumb: image, kibo: { ...now.kibo, aspect: canvas.height / canvas.width }, frame: KIBO_FRAME });
+    await updateCard(redraw.id, (now) => now && { ...now, ...target, thumb: image, back, kibo: { ...now.kibo, aspect: canvas.height / canvas.width }, frame: KIBO_FRAME });
     return rateTarget(target.points, target.features);
   }
   await putCard({
@@ -702,6 +722,7 @@ async function makeKiboCard({ kibo, base }, files, onProgress, keep = null, redr
     name: keep?.name ?? kibo.name,
     ...target,
     thumb: image,                         // 띄우거나 인쇄할 그림이라 줄이지 않고 둔다
+    back,                                 // 뒷면(능력치 칸). 인쇄해 앞면 뒤에 붙인다
     content: {
       type: 'model',
       blob: new File([src.model], fileName, { type: 'model/gltf-binary' }),
@@ -924,6 +945,16 @@ async function startAR() {
   if (session) navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
 }
 
+// 스캔할 카드. 내 키보 카드(5판부터)는 앞면이 같은 종류 카드와 같으므로, 그런 종류 카드는 빼서
+// 비추면 능력치가 붙은 내 카드로 잡히게 한다. 같은 종류 내 키보 카드끼리는 AR에서 가리지 못한다(뒷면으로 가린다).
+function scanCards() {
+  const packs = library.filter((c) => c.pack);
+  const covered = new Set(library
+    .filter((c) => c.record?.kibo && (c.record.frame ?? 1) >= KIBO_FRAME)
+    .map((c) => findSpecies(c.record.kibo.name, packs)?.id).filter(Boolean));
+  return library.filter((c) => !covered.has(c.id));
+}
+
 // 세션 띄우기 (처음 시작 + 카메라 방향이 바뀌어 다시 띄울 때 공용)
 let launching = false;
 async function launchSession() {
@@ -934,7 +965,7 @@ async function launchSession() {
     const { startSession } = await arModule;
     const started = await startSession({
       container: $('container'),
-      entries: library.map((card) => ({ card, contents: activeVariant(card, settings).contents })),
+      entries: scanCards().map((card) => ({ card, contents: activeVariant(card, settings).contents })),
       tracking: trackingFor(settings.tracking),
       camera: cameraFor(settings.camera),
       onTarget: setTarget,

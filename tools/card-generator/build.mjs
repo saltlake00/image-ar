@@ -35,7 +35,7 @@ export function buildHTML({ dataPath = defaultDataPath, data, sourceDir = toolDi
   }
   validateData(data);
   let html = fs.readFileSync(path.join(sourceDir, 'index.html'), 'utf8');
-  for (const [marker, file] of [['/*__SHADERS__*/', 'effects.js'], ['/*__RENDERER__*/', 'renderer.js'], ['/*__APP__*/', 'app.js']]) {
+  for (const [marker, file] of [['/*__SHADERS__*/', 'effects.js'], ['/*__RENDERER__*/', 'renderer.js'], ['/*__APP__*/', 'app.js'], ['/*__ARPACK__*/', 'arpack.js']]) {
     if (!html.includes(marker)) throw new Error('생성기 템플릿 표시가 없습니다: ' + marker);
     // A function replacement preserves literal $& and $` inside JavaScript sources.
     html = html.replace(marker, () => fs.readFileSync(path.join(sourceDir, file), 'utf8'));
