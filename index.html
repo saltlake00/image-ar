@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0b10">
+  <meta name="theme-color" content="#0e100f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,6 +12,7 @@
   <title>AR 카드</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="preload" href="./assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./css/app.css">
   <script type="importmap">
   {
@@ -32,7 +33,7 @@
     <div class="scroll">
       <div class="wrap">
         <header class="top">
-          <div class="brand"><span class="mark" aria-hidden="true"></span><span id="app-name">AR 카드</span></div>
+          <div class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 8h6M9 11.5h6"/><path class="mark-tag" d="M5 15h14v6H5z"/></svg><span id="app-name">AR 카드</span></div>
           <!-- 계정: 서버가 있는 배포에서만 js/account.js가 채워서 보여 줌 -->
           <div id="account" class="account" hidden></div>
           <button id="open-settings" class="icon-btn" aria-label="설정">
@@ -50,6 +51,8 @@
               이 기기 카메라로 스캔
             </button>
           </div>
+          <!-- 내 카드 몇 장을 실물처럼 겹쳐 보여 줌 (js/main.js renderHero) -->
+          <div id="hero-stack" class="hero-stack" aria-hidden="true"></div>
           <!-- PC: 폰으로 이어서 열기 -->
           <aside id="handoff" class="handoff" hidden>
             <div id="handoff-qr" class="qr"></div>
@@ -65,7 +68,41 @@
             <h2>내 카드</h2>
             <span id="card-count" class="count"></span>
           </div>
+          <!-- 계정 맞추기: 로그인했을 때만 js/main.js가 채워서 보여 줌 -->
+          <div id="sync-ask" class="sync-bar" hidden>
+            <p id="sync-ask-text"></p>
+            <button id="sync-ask-yes" class="account-btn" type="button">넣기</button>
+            <button id="sync-ask-no" class="account-btn" type="button">나중에</button>
+          </div>
+          <div id="sync-wait" class="sync-bar" hidden>
+            <p id="sync-wait-text"></p>
+            <button id="sync-retry" class="account-btn" type="button">다시 시도</button>
+          </div>
+          <div id="kibo-restore" class="sync-bar" hidden>
+            <p id="kibo-restore-text"></p>
+          </div>
           <div id="grid" class="grid"></div>
+        </section>
+
+        <!-- 키보 도감: 계정 전용 카드가 보일 때만 js/main.js가 채움 (규칙은 js/dex.js) -->
+        <section id="dex" class="dex" hidden>
+          <div class="sec-head">
+            <h2>키보 도감</h2>
+            <span id="dex-count" class="count"></span>
+          </div>
+          <!-- 종류마다 눈금 하나: 만난 종류는 채운 눈금 -->
+          <div id="dex-bar" class="dex-bar" aria-hidden="true"></div>
+          <p id="dex-note" class="dex-note"></p>
+          <div id="dex-grid" class="dex-grid"></div>
+        </section>
+
+        <section id="remote" class="remote" hidden>
+          <div class="sec-head">
+            <h2>다른 기기에 있는 카드</h2>
+            <span id="remote-count" class="count"></span>
+          </div>
+          <p class="remote-note">이름과 설정만 계정에 있어요. 파일은 카드를 추가한 기기에 있어서 여기서는 열 수 없어요.</p>
+          <ul id="remote-list"></ul>
         </section>
 
         <section class="how">
@@ -77,7 +114,7 @@
           </ol>
         </section>
 
-        <p class="foot">직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.</p>
+        <p id="foot" class="foot">직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.</p>
       </div>
     </div>
 
@@ -118,10 +155,34 @@
       </div>
     </div>
 
+    <!-- 처음 만난 키보 -->
+    <!-- 표본 꼬리표 모양: 구멍 + 노란 머리띠 -->
+    <div id="ar-discover" class="discover" hidden>
+      <span class="discover-tag">새로 발견!</span>
+      <b id="discover-name"></b>
+      <small id="discover-sub"></small>
+    </div>
+
     <div id="flash"></div>
     <div id="ar-loading" class="ar-loading">
       <div class="spinner"></div>
       <p id="ar-loading-text">준비 중…</p>
+    </div>
+  </div>
+
+  <!-- 카드 크게 보기 (js/holo.js) -->
+  <div id="holo" class="holo-view" hidden>
+    <div class="holo-stage">
+      <div class="holo-card">
+        <img alt="">
+        <i class="holo-shine"></i>
+        <i class="holo-glare"></i>
+      </div>
+    </div>
+    <div class="holo-caption">
+      <b class="holo-name"></b>
+      <small class="holo-sub"></small>
+      <span class="holo-hint">카드를 끌거나 폰을 기울여 보세요 · 바깥을 눌러 닫기</span>
     </div>
   </div>
 
@@ -145,7 +206,7 @@
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="grab"></div>
       <div class="detail">
-        <div class="detail-img"><img id="detail-img" alt=""></div>
+        <button id="detail-zoom" class="detail-img" type="button" aria-label="카드 크게 보기"><img id="detail-img" alt=""><span class="zoom-hint">크게</span></button>
         <div class="detail-body">
           <h3 id="detail-name"></h3>
           <p id="detail-type" class="muted"></p>
@@ -155,6 +216,7 @@
       <p id="detail-note" class="note"></p>
       <div class="actions">
         <a id="detail-open" class="btn" target="_blank" rel="noopener">카드 이미지 열기</a>
+        <button id="detail-flip" class="btn" type="button" hidden>뒷면 보기</button>
         <a id="detail-preview" class="btn" target="_blank" rel="noopener">3D 미리보기</a>
       </div>
       <div class="actions" id="detail-own">
@@ -210,6 +272,21 @@
 
       <div id="ed-progress" class="progress" hidden><div></div><span></span></div>
       <button id="ed-save" class="btn primary block">저장</button>
+
+      <div id="ed-bundle">
+        <input id="bundle-files" type="file" accept=".zip,.glb,application/zip,model/gltf-binary" multiple hidden>
+        <button id="bundle-pick" class="btn ghost block" type="button">카드 묶음(zip)으로 여러 장 가져오기</button>
+        <small>AR 카드 공방에서 만든 zip을 고르세요. 모델(.glb)이 zip에 없으면 같이 고르면 됩니다.</small>
+      </div>
+
+      <div id="ed-kibo" hidden>
+        <b>내 키보 넣기</b>
+        <textarea id="kibo-text" rows="4" spellcheck="false" placeholder="「키보 읽기」에서 [표 복사]한 내용을 붙여 넣으세요"></textarea>
+        <input id="kibo-file" type="file" accept=".tsv,.txt,text/tab-separated-values,text/plain" hidden>
+        <button id="kibo-pick" class="btn ghost block" type="button">kibo-data.tsv 파일에서 불러오기</button>
+        <button id="kibo-make" class="btn ghost block" type="button">능력치 카드 만들기</button>
+        <small>표의 줄마다 카드 한 장을 만듭니다(한 장에 약 10초). 이미 만든 줄과 종류를 못 찾은 줄은 건너뜁니다. 만든 그림을 화면에 띄우거나 인쇄해서 비추면 그 키보의 3D가 나옵니다. 카드는 이 기기에만 저장됩니다.</small>
+      </div>
     </div>
   </div>
 
@@ -225,6 +302,10 @@
       <div class="field">
         <span>트래킹 <output id="set-tracking-hint"></output></span>
         <div id="set-tracking" class="segment"></div>
+      </div>
+      <div class="field">
+        <span>사진·영상에 카드 정보 <output>왼쪽 아래에 이름·레벨</output></span>
+        <div id="set-stamp" class="segment"></div>
       </div>
       <div class="field">
         <span>카메라 화질 <output id="set-camera-hint"></output></span>

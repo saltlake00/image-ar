@@ -24,6 +24,7 @@ function showUser(user) {
       if (!res.ok) throw new Error(String(res.status));
       currentUser = null;
       showLogin();
+      tell();
     } catch {
       out.disabled = false;
       out.textContent = '다시 시도';
@@ -41,7 +42,13 @@ function showUser(user) {
 /** 지금 로그인한 사용자 { id, name, email, picture }. 없으면 null. */
 export let currentUser = null;
 
+// 로그인 상태가 바뀌면 알릴 곳 (main.js가 카드 맞추기를 건다)
+const listeners = [];
+const tell = () => listeners.forEach((fn) => fn(currentUser));
+export function onAccountChange(fn) { listeners.push(fn); }
+
 export async function initAccount() {
+  currentUser = null;
   if (!box) return null;
   // GitHub Pages에는 서버가 없다. 물어보면 콘솔에 404만 남으므로 묻지 않는다.
   if (location.hostname.endsWith('.github.io')) return null;
@@ -62,4 +69,13 @@ export async function initAccount() {
   return currentUser;
 }
 
-initAccount();
+/** 처음 물어본 결과. 서버가 없는 곳에서는 null로 끝난다. */
+export const accountReady = initAccount();
+
+/** 서버가 로그인이 풀렸다고 답했을 때 다시 물어보고 화면을 고친다. */
+export async function recheckAccount() {
+  await initAccount();
+  if (!currentUser && !box.hidden) showLogin();
+  tell();
+  return currentUser;
+}

@@ -21,6 +21,29 @@ const getRow = (env, userId, id) =>
 
 const num = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
+// 내 키보 카드의 능력치 한 줄(js/kibo.js wireKibo와 같은 한도). 어긋나면 null.
+const str = (v, n) => typeof v === 'string' && v.length <= n;
+const strs = (a, max, n) => Array.isArray(a) && a.length <= max && a.every((t) => str(t, n));
+function cleanKibo(k) {
+  if (!k || typeof k !== 'object' || Array.isArray(k)) return null;
+  if (!str(k.name, 60) || !k.name.trim()) return null;
+  for (const [f, n] of [['power', 20], ['level', 20], ['skill', 60]]) if (k[f] !== undefined && !str(k[f], n)) return null;
+  if (k.tags !== undefined && !strs(k.tags, 10, 30)) return null;
+  if (k.traits !== undefined && !strs(k.traits, 4, 60)) return null;
+  if (k.stats !== undefined && !(Array.isArray(k.stats) && k.stats.length <= 6
+    && k.stats.every((s) => s && str(s.label, 10) && str(s.value, 20) && (s.grade === undefined || str(s.grade, 4))))) return null;
+  if (k.aspect !== undefined && !num(k.aspect, 0.2, 5)) return null;
+  // 앱이 보내는 순서(js/kibo.js wireKibo) 그대로 담는다
+  const out = { name: k.name };
+  for (const f of ['power', 'level', 'tags', 'stats', 'skill', 'traits', 'aspect']) {
+    if (k[f] === undefined) continue;
+    out[f] = f === 'stats'
+      ? k.stats.map((s) => ({ label: s.label, value: s.value, ...(s.grade !== undefined ? { grade: s.grade } : {}) }))
+      : k[f];
+  }
+  return out;
+}
+
 // 표에 있는 필드만 골라 담는다. 어긋나면 null.
 function cleanMeta(m) {
   if (!m || typeof m !== 'object') return null;
@@ -47,6 +70,10 @@ function cleanMeta(m) {
   if (m.features !== undefined) {
     if (!Number.isInteger(m.features) || m.features < 0) return null;
     out.features = m.features;
+  }
+  if (m.kibo !== undefined) {
+    out.kibo = cleanKibo(m.kibo);
+    if (!out.kibo) return null;
   }
   return out;
 }

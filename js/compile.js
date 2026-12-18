@@ -20,7 +20,8 @@ function loadImage(blob) {
  * @param {(percent: number) => void} onProgress  0~100
  * @returns {Promise<{ mind: Uint8Array, thumb: Blob, points: number, features: number }>}
  */
-export async function compileTarget(blob, onProgress = () => {}) {
+// 컴파일·썸네일에 쓰는 캔버스(긴 변 MAX_SIDE, 흰 바탕)
+async function targetCanvas(blob) {
   const img = await loadImage(blob);
   const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
   const canvas = document.createElement('canvas');
@@ -30,17 +31,42 @@ export async function compileTarget(blob, onProgress = () => {}) {
   ctx.fillStyle = '#fff';                       // 투명 PNG 는 흰 바탕으로
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+const toThumb = (canvas) => new Promise((resolve, reject) =>
+  canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('썸네일 생성 실패'))), 'image/jpeg', 0.88));
+function countPoints(target) {
+  const points = target?.trackingData?.at(0)?.points?.length ?? 0;       // 추적용 특징점
+  const m = target?.matchingData?.at(0);
+  const features = (m?.maximaPoints?.length ?? 0) + (m?.minimaPoints?.length ?? 0);   // 인식용 특징점
+  return { points, features };
+}
 
+export async function compileTarget(blob, onProgress = () => {}) {
+  const canvas = await targetCanvas(blob);
   const compiler = new Compiler();
   const data = await compiler.compileImageTargets([canvas], (p) => onProgress(Math.min(100, p)));
   const mind = compiler.exportData();
-  const points = data.at(0)?.trackingData?.at(0)?.points?.length ?? 0;       // 추적용 특징점
-  const m = data.at(0)?.matchingData?.at(0);
-  const features = (m?.maximaPoints?.length ?? 0) + (m?.minimaPoints?.length ?? 0);   // 인식용 특징점
+  return { mind, thumb: await toThumb(canvas), ...countPoints(data.at(0)) };
+}
 
-  const thumb = await new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('썸네일 생성 실패'))), 'image/jpeg', 0.88));
-  return { mind, thumb, points, features };
+/**
+ * 이미 컴파일된 .mind(타깃 하나)를 그대로 쓴다. 카드 묶음을 가져올 때 한 장마다 걸리는 컴파일을 건너뛴다.
+ * 타깃이 하나가 아니면 null을 돌려주고, 부른 쪽이 compileTarget으로 다시 만든다.
+ * @param {Blob} blob  같은 카드의 이미지 (썸네일용)
+ * @param {Uint8Array} mind
+ */
+export async function importTarget(blob, mind) {
+  let list;
+  try {
+    list = new Compiler().importData(mind);
+  } catch {
+    return null;
+  }
+  if (list?.length !== 1) return null;
+  const counts = countPoints(list[0]);
+  if (!counts.points) return null;
+  return { mind, thumb: await toThumb(await targetCanvas(blob)), ...counts };
 }
 
 // 특징점 개수로 본 "인식 잘 되는 이미지인가" 어림.

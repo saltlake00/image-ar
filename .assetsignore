@@ -14,3 +14,7 @@ package-lock.json
 wrangler.jsonc
 README.md
 AGENTS.md
+
+# 로컬 카드 생성기 소스와 원본 묶음은 정적 배포 대상에서 제외한다.
+tools/
+private/card-generator/

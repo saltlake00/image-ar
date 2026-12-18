@@ -4,14 +4,22 @@ import {
   trackingFor, cameraFor, MAX_RECORD_SECONDS,
 } from './config.js';
 import { loadLibrary, activeVariant, typeLabel } from './cards.js';
-import { loadSettings, saveSettings, putCard, deleteCard, newId } from './store.js';
+import {
+  loadSettings, saveSettings, listCards, getCard, putCard, deleteCard, updateCard, loadDeletes, saveDeletes, newId,
+} from './store.js';
+import { accountReady, onAccountChange, recheckAccount } from './account.js';
+import { syncCards, adoptCards } from './sync.js';
+import { loadPack, packMind } from './pack.js';
+import { dexEntries, loadSeen, markSeen, speciesOf } from './dex.js';
+import { kiboStars, starText, findSpecies } from './kibo.js';
+import { openHolo } from './holo.js';
 import { captureFrame, startRecording, canRecord, fileName } from './capture.js';
 
 const $ = (id) => document.getElementById(id);
 
 // 배포 직후에는 브라우저에 남아 있던 예전 index.html 과 새 스크립트가 섞일 수 있다.
 // 그러면 화면 요소가 없어 아무것도 동작하지 않으므로, 한 번만 새로 받아 온다.
-if (!$('grid') || !$('ar')) {
+if (!$('grid') || !$('ar') || !$('remote')) {
   const url = new URL(location.href);
   if (!url.searchParams.has('fresh')) {
     url.searchParams.set('fresh', Date.now());
@@ -143,19 +151,37 @@ $('tagline').textContent = APP.tagline;
 
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 
+// 첫 화면 오른쪽에 실물 카드처럼 겹쳐 놓는 카드 석 장: 도감에서 만난 키보 → 내 카드 → 기본 카드 순.
+// 아직 못 만난 키보는 도감에서 실루엣이므로 여기서도 보여 주지 않는다.
+let heroKey = '';
+function renderHero() {
+  const seen = loadSeen();
+  const pick = [
+    ...library.filter((c) => c.pack && seen[c.id]),
+    ...library.filter((c) => !c.pack && !c.builtin),
+    ...library.filter((c) => c.builtin),
+  ].slice(0, 3);
+  const key = pick.map((c) => `${c.id}:${c.image}`).join('|');   // 그림을 바꾸면 주소가 바뀌므로 그것도 본다
+  if (key === heroKey) return;            // 같은 카드면 다시 그리지 않는다(나눠 주는 움직임이 또 나오지 않게)
+  heroKey = key;
+  $('hero-stack').dataset.n = pick.length;
+  $('hero-stack').replaceChildren(...pick.map((c) => el('img', { src: c.image, alt: '', decoding: 'async' })));
+}
+
 function renderGrid() {
   const grid = $('grid');
-  const tiles = library.map((card) => {
+  // 도감에 나오는 계정 전용 카드는 도감에서만 보여 준다 (같은 카드가 두 번 나오지 않게)
+  const mine = library.filter((c) => !c.pack);
+  const tiles = mine.map((card) => {
     const variant = activeVariant(card, settings);
+    const k = card.record?.kibo;
     const tile = el('button', { className: 'card' },
-      el('div', { className: 'card-img' },
-        el('img', { className: 'blur', src: card.image, alt: '', loading: 'lazy' }),
-        el('img', { src: card.image, alt: '', loading: 'lazy' }),
-      ),
-      el('span', { className: 'badge', textContent: variant.label }),
+      el('div', { className: 'card-img' }, el('img', { src: card.image, alt: '', loading: 'lazy' })),
       el('div', { className: 'card-meta' },
         el('b', { textContent: card.name }),
-        el('span', { textContent: card.builtin ? '기본 카드' : '내가 추가한 카드' }),
+        el('span', { textContent: [k && starText(kiboStars(k)), variant.label].filter(Boolean).join(' · ') }),
+        // 주인(이 기기·내 계정·다른 계정)은 좁은 칸에서도 잘리지 않게 따로 한 줄
+        el('span', { textContent: card.builtin ? '기본 카드' : ownerLabel(card.record) }),
       ),
     );
     tile.addEventListener('click', () => openDetail(card));
@@ -163,32 +189,278 @@ function renderGrid() {
   });
 
   const add = el('button', { className: 'card add' },
-    el('div', { className: 'card-img' }, el('span', { className: 'plus', innerHTML: PLUS })),
-    el('div', { className: 'card-meta' }, el('b', { textContent: '카드 추가' }), el('span', { textContent: '내 이미지와 콘텐츠로' })),
+    el('div', { className: 'card-img' }, el('span', { className: 'plus', innerHTML: PLUS }), el('b', { textContent: '카드 추가' })),
+    el('div', { className: 'card-meta' }, el('span', { textContent: '내 이미지와 콘텐츠로' })),
   );
   add.addEventListener('click', () => openEditor(null));
 
   grid.replaceChildren(...tiles, add);
-  $('card-count').textContent = `${library.length}장`;
+  $('card-count').textContent = `${mine.length}장`;
+  renderDex();
+}
+
+const STAMP_OPTIONS = { on: { label: '넣기' }, off: { label: '빼기' } };
+
+// ───────── 키보 도감 ─────────
+// 계정 전용 카드(종류)마다 「본 적 없음 → 스캔함 → 내 카드 있음」. 규칙은 js/dex.js
+const packSpecies = () => library.filter((c) => c.pack);
+function renderDex() {
+  renderHero();             // 도감이 바뀌면(새로 만남) 첫 화면 카드 묶음도 바뀐다
+  const species = packSpecies();
+  $('dex').hidden = !species.length;
+  if (!species.length) return;
+  const d = dexEntries(species, library, loadSeen());
+  $('dex-count').replaceChildren(el('b', { textContent: String(d.seen).padStart(2, '0') }), ` / ${d.total}`);
+  $('dex-bar').replaceChildren(...d.entries.map((e) => el('i', { className: e.owned.length ? 'owned' : e.seen ? 'seen' : '' })));
+  $('dex-note').textContent = d.seen === d.total
+    ? `${d.total}종을 모두 만났어요! 내 키보 카드 ${d.owned}종`
+    : `카드를 비추면 도감에 올라가요. 내 키보 카드 ${d.owned}종`;
+  $('dex-grid').replaceChildren(...d.entries.map((e) => {
+    const lv = e.best?.record.kibo.level;
+    const cell = el('button', { className: `dex-cell ${e.seen ? 'seen' : 'unseen'}${e.owned.length ? ' owned' : ''}`, type: 'button' },
+      el('div', { className: 'dex-img' }, el('img', { src: e.card.image, alt: '', loading: 'lazy' })),
+      el('span', { className: 'no', textContent: `No.${String(e.number).padStart(2, '0')}${e.owned.length > 1 ? ` · ${e.owned.length}장` : ''}` }),
+      el('b', { textContent: e.card.name }),
+    );
+    if (lv) cell.append(el('span', { className: 'lv', textContent: `Lv.${lv}` }));
+    if (e.best) cell.append(el('span', { className: 'stars', textContent: '★'.repeat(kiboStars(e.best.record.kibo)) }));
+    // 도감 칸은 늘 종류 카드(원본)를 연다. 내 키보 카드는 「내 카드」에서 연다.
+    cell.addEventListener('click', () => openDetail(e.card));
+    return cell;
+  }));
 }
 
 async function refresh() {
-  library = await loadLibrary();
+  library = await loadLibrary(await loadPack(user));
   renderGrid();
+  renderSync();
+  rebuildKibo();          // 계정 전용 카드가 이제 막 보이게 됐을 수 있다
 }
+
+// ───────── 계정과 카드 맞추기 ─────────
+// 로그인했을 때만 움직인다. 서버가 없는 곳에서는 user가 늘 null이라 아무 요청도 나가지 않는다.
+let user = null;
+let remoteOnly = [];
+let waiting = 0;
+let syncing = false;
+let syncAgain = false;
+const cardStore = { listCards, getCard, putCard, deleteCard, updateCard, loadDeletes, saveDeletes, newId };
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* 본문 없음 */ }
+  return { status: res.status, body: data };
+}
+
+// 다른 계정이 주인인 카드는 그 계정으로 로그인하지 않은 동안 고치거나 지우지 않는다.
+const lockedCard = (record) => !!(user && record?.owner && record.owner !== user.id);
+function ownerLabel(record) {
+  if (!user) return '내가 추가한 카드';
+  if (!record.owner) return '이 기기에만 있음';
+  return record.owner === user.id ? '내 계정 카드' : '다른 계정 카드';
+}
+const looseCards = () => library.filter((c) => c.record && !c.record.owner);
+const askKey = () => `ar-cards-ask-later:${user.id}`;
+function askedLater() {
+  try { return sessionStorage.getItem(askKey()) === '1'; } catch { return false; }
+}
+
+function renderSync() {
+  const loose = user ? looseCards().length : 0;
+  $('sync-ask').hidden = true;   // 로그인하면 자동으로 넣으므로 묻지 않는다(sync). 띠와 버튼은 남겨 둔다
+  $('sync-ask-text').textContent = `이 기기의 카드 ${loose}장을 이 계정에 넣을까요?`;
+  $('sync-wait').hidden = !user || !waiting || syncing;
+  $('sync-wait-text').textContent = `서버에 보내지 못한 변경이 ${waiting}건 있어요.`;
+  $('remote').hidden = !user || !remoteOnly.length;
+  $('remote-count').textContent = `${remoteOnly.length}장`;
+  $('remote-list').replaceChildren(...remoteOnly.map((c) => el('li', { textContent: c.name })));
+  $('foot').textContent = user
+    ? '카드의 이름과 설정은 계정에 저장되고, 파일은 이 기기의 브라우저에만 있어요.'
+    : '직접 추가한 카드는 이 기기의 브라우저에만 저장돼요.';
+}
+
+async function sync() {
+  if (!user) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    do {
+      syncAgain = false;
+      const who = user;
+      // 로그인한 계정으로 이 기기의 주인 없는 카드를 바로 넣는다(묻지 않음). 다른 계정 카드는 건드리지 않는다.
+      const adopted = await adoptCards({ user: who, store: cardStore });
+      if (adopted) toast(`이 기기의 카드 ${adopted}장을 계정에 넣었어요`, 3500);
+      const r = await syncCards({ user: who, store: cardStore, api });
+      if (user !== who) break;                       // 그사이 로그아웃했거나 계정이 바뀌었다
+      if (!r.auth) { syncing = false; await recheckAccount(); return; }
+      if (r.remoteOnly) remoteOnly = r.remoteOnly;
+      rebuildKibo();
+      waiting = r.waiting;
+      if (r.changed) await refresh();
+      if (r.orphaned.length) toast(`'${r.orphaned.at(0)}' 카드는 다른 기기에서 지워져 계정에서 빠졌어요. 이 기기에는 남아 있어요.`, 5000);
+      else if (r.overwritten.length) toast(`'${r.overwritten.at(0)}' 카드는 다른 기기에서 먼저 고쳐서 그쪽 내용으로 맞췄어요.`, 5000);
+    } while (syncAgain && user);
+  } catch (e) {
+    console.warn('카드를 서버와 맞추지 못했습니다:', e);
+  } finally {
+    syncing = false;
+    renderSync();
+  }
+}
+
+// 다른 기기에서 만든 내 키보 카드: 계정에는 능력치 한 줄만 있으므로, 계정 전용 카드의 그림·모델로
+// 이 기기에서 그림과 인식 데이터를 다시 만든다(한 장에 약 10초). 만든 카드는 서버 카드와 같은 id라 다시 올라가지 않는다.
+let rebuilding = false;
+const rebuildFailed = new Set();
+// 바탕 카드 그림(계정 전용 카드 묶음)이 바뀐 판. 바뀌면 이 기기에 이미 만든 내 키보 카드도 새 바탕으로 다시 그린다.
+//   1: 깎인 모서리   2: 둥근 모서리(2026-12-08)
+const KIBO_FRAME = 5;   // 1: 깎인 모서리  2: 둥근 모서리  3: (배포 안 됨) 4: 54×86 비율·능력치 칸을 캐릭터 아래로  5: 카드 생성기 게임 카드 앞면 + 능력치 뒷면
+async function refreshKiboFrames(species, findSpecies) {
+  const old = (await listCards()).filter((r) => r.kibo && (r.frame ?? 1) < KIBO_FRAME && !rebuildFailed.has(r.id))
+    .map((r) => ({ r, base: findSpecies(r.kibo.name, species) })).filter((j) => j.base);
+  if (!old.length) return 0;
+  const files = new Map();
+  const bar = $('kibo-restore');
+  let made = 0;
+  for (const [i, { r, base }] of old.entries()) {
+    if (busy || !$('ar').hidden) break;
+    const head = `새 카드 틀로 내 키보 카드를 다시 그리는 중… ${i + 1}/${old.length} ${r.name}`;
+    bar.hidden = false;
+    $('kibo-restore-text').textContent = head;
+    try {
+      await makeKiboCard({ kibo: r.kibo, base }, files,
+        (p) => { $('kibo-restore-text').textContent = `${head} ${Math.round(p)}%`; }, null, r);
+      made += 1;
+    } catch (e) {
+      console.warn('키보 카드를 새 틀로 다시 그리지 못했습니다:', r.name, e);
+      rebuildFailed.add(r.id);
+    }
+  }
+  bar.hidden = true;
+  return made;
+}
+
+async function rebuildKibo() {
+  if (rebuilding || busy || !user || !$('ar').hidden) return;
+  const species = library.filter((c) => c.pack);
+  if (!species.length) return;
+  const { findSpecies } = await import('./kibo.js');
+  rebuilding = true;
+  let redrawn = 0;
+  try { redrawn = await refreshKiboFrames(species, findSpecies); } finally { rebuilding = false; }
+  if (redrawn) {
+    toast(`내 키보 카드 ${redrawn}장을 새 카드 틀로 다시 그렸어요. 인쇄한 카드는 새로 뽑아 주세요`, 4500);
+    await refresh();
+    return;                 // refresh()가 다시 불러 계정 카드 만들기를 이어 간다
+  }
+  const jobs = remoteOnly.filter((c) => c.kibo && !rebuildFailed.has(c.id))
+    .map((c) => ({ c, base: findSpecies(c.kibo.name, species) })).filter((j) => j.base);
+  if (!jobs.length) return;
+  rebuilding = true;
+  const who = user;
+  const files = new Map();
+  const bar = $('kibo-restore');
+  let made = 0;
+  try {
+    for (const [i, { c, base }] of jobs.entries()) {
+      if (user !== who || busy || !$('ar').hidden) break;       // 로그아웃·직접 만들기·AR이 시작되면 멈춘다
+      if (await getCard(c.id)) continue;
+      const head = `계정의 키보 카드를 이 기기에 만드는 중… ${i + 1}/${jobs.length} ${c.name}`;
+      bar.hidden = false;
+      $('kibo-restore-text').textContent = head;
+      try {
+        await makeKiboCard({ kibo: c.kibo, base }, files,
+          (p) => { $('kibo-restore-text').textContent = `${head} ${Math.round(p)}%`; },
+          { ...c, owner: who.id });
+        made += 1;
+      } catch (e) {
+        console.warn('키보 카드를 다시 만들지 못했습니다:', c.name, e);
+        rebuildFailed.add(c.id);
+      }
+    }
+  } finally {
+    rebuilding = false;
+    bar.hidden = true;
+  }
+  if (made) {
+    toast(`계정의 키보 카드 ${made}장을 이 기기에 만들었어요`, 3500);
+    await refresh();
+    sync();
+  }
+}
+
+function setUser(next) {
+  user = next ?? null;
+  remoteOnly = [];
+  waiting = 0;
+  renderGrid();
+  renderSync();
+  sync();
+  // 계정 전용 카드는 로그인한 계정에 따라 생기거나 사라진다
+  if (user?.pack || library.some((c) => c.pack)) refresh();
+}
+accountReady.then(setUser);
+onAccountChange(setUser);
+
+$('sync-ask-yes').addEventListener('click', async () => {
+  $('sync-ask').hidden = true;
+  await adoptCards({ user, store: cardStore });
+  await refresh();
+  sync();
+});
+$('sync-ask-no').addEventListener('click', () => {
+  try { sessionStorage.setItem(askKey(), '1'); } catch { /* 저장이 안 되면 다음에 다시 묻는다 */ }
+  renderSync();
+});
+$('sync-retry').addEventListener('click', sync);
+// 다시 연결됐거나 화면으로 돌아왔을 때 맞춘다. AR 중에는 목록을 다시 그리면 쓰던 파일 주소가 끊기므로 하지 않는다.
+const syncIfIdle = () => { if ($('ar').hidden && document.visibilityState === 'visible') sync(); };
+window.addEventListener('online', syncIfIdle);
+document.addEventListener('visibilitychange', syncIfIdle);
+
+// ───────── 카드 크게 보기 (홀로) ─────────
+$('detail-zoom').addEventListener('click', () => {
+  const card = detailCard;
+  if (!card) return;
+  const k = card.record?.kibo;
+  const sub = k ? [starText(kiboStars(k)), k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ')
+    : card.pack ? '계정 전용 카드' : card.builtin ? '기본 카드' : '';
+  const close = openHolo($('holo'), { image: detailImage(), name: card.name, sub, rare: !!k && (card.record.frame ?? 1) >= KIBO_FRAME, framed: !detailBack && !!(k || card.pack) });
+  pushLayer(close);
+});
+// 카드를 끄는 손가락이 닫기로 읽히지 않게, 카드 바깥을 눌렀을 때만 닫는다
+$('holo').addEventListener('click', (e) => { if (!e.target.closest('.holo-card')) back(); });
 
 // ───────── 카드 상세 ─────────
 let detailCard = null;
+let detailBack = false;          // 내 키보 카드: 뒷면(능력치 칸)을 보는 중
+const detailImage = () => (detailBack && detailCard.back ? detailCard.back : detailCard.image);
+function showSide(backSide) {
+  detailBack = backSide && !!detailCard.back;
+  $('detail-img').src = detailImage();
+  $('detail-open').href = detailImage();
+  $('detail-flip').hidden = !detailCard.back;
+  $('detail-flip').textContent = detailBack ? '앞면 보기' : '뒷면 보기';
+}
 function openDetail(card) {
   detailCard = card;
   $('detail-img').src = card.image;
   $('detail-name').textContent = card.name;
-  $('detail-open').href = card.image;
+  showSide(false);
   $('detail-preview').href = `./preview.html?card=${encodeURIComponent(card.id)}`;
-  $('detail-own').hidden = card.builtin;
-  $('detail-note').textContent = card.builtin
+  const locked = lockedCard(card.record);
+  $('detail-own').hidden = card.builtin || card.pack || locked;
+  const where = locked ? '다른 계정의 카드라서 그 계정으로 로그인해야 고치거나 지울 수 있어요.'
+    : user && card.record?.owner ? '이름과 설정은 계정에 저장되고, 파일은 이 기기에만 있어요.'
+      : '이 카드는 이 기기에만 저장되어 있어요.';
+  $('detail-note').textContent = card.builtin || card.pack
     ? '카드 이미지를 다른 화면에 띄우거나 인쇄한 뒤, 스캔 시작을 눌러 비춰 보세요.'
-    : '인식할 이미지를 인쇄하거나 다른 화면에 띄운 뒤 비춰 보세요. 이 카드는 이 기기에만 저장되어 있어요.';
+    : `인식할 이미지를 인쇄하거나 다른 화면에 띄운 뒤 비춰 보세요. ${where}`;
 
   const paint = () => {
     const current = activeVariant(card, settings);
@@ -220,24 +492,30 @@ $('detail-open').addEventListener('click', async (e) => {
   const card = detailCard;
   try {
     if (card.record) {
-      const file = new File([card.record.thumb], `${card.name}.jpg`, { type: 'image/jpeg' });
+      const blob = detailBack && card.record.back ? card.record.back : card.record.thumb;
+      const file = new File([blob], `${card.name}${detailBack ? ' 뒷면' : ''}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: blob.type || 'image/jpeg' });
       if (!navigator.canShare?.({ files: [file] })) throw new Error('파일 공유 불가');
       await navigator.share({ files: [file], title: card.name });
     } else {
       await navigator.share({ title: card.name, url: new URL(card.image, location.href).href });
     }
   } catch (err) {
-    if (err.name !== 'AbortError') window.open(card.image, '_blank', 'noopener');
+    if (err.name !== 'AbortError') window.open(detailImage(), '_blank', 'noopener');
   }
 });
 
+$('detail-flip').addEventListener('click', () => showSide(!detailBack));
 $('detail-edit').addEventListener('click', () => { $('sheet-card').hidden = true; openEditor(detailCard.record, true); });
 $('detail-delete').addEventListener('click', async () => {
   if (!confirm(`'${detailCard.name}' 카드를 삭제할까요? 되돌릴 수 없어요.`)) return;
+  // 계정에 있던 카드는 서버가 받았다고 답할 때까지 「보낼 삭제」에 남긴다.
+  const cur = await getCard(detailCard.id);
+  if (cur?.owner) saveDeletes([...loadDeletes().filter((d) => d.id !== cur.id), { id: cur.id, owner: cur.owner, rev: cur.rev ?? 0 }]);
   await deleteCard(detailCard.id);
   back();
   await refresh();
   toast('카드를 삭제했어요');
+  sync();
 });
 
 // ───────── 카드 추가·수정 ─────────
@@ -281,6 +559,8 @@ function openEditor(record, replace = false) {
   ed.urls.forEach((u) => URL.revokeObjectURL(u));
   Object.assign(ed, { record, targetFile: null, contentFile: null, type: record?.content.type ?? null, urls: [] });
   $('ed-title').textContent = record ? '카드 수정' : '카드 추가';
+  $('ed-bundle').hidden = !!record;
+  $('ed-kibo').hidden = !!record || !library.some((c) => c.pack);
   $('ed-name').value = record?.name ?? '';
   $('ed-target').value = '';
   $('ed-content').value = '';
@@ -345,10 +625,14 @@ $('ed-save').addEventListener('click', async () => {
       rating = rateTarget(target.points, target.features);
     }
     const blob = ed.contentFile ?? rec.content.blob;
+    // 편집 화면을 연 사이 맞추기가 rev를 바꿨을 수 있으므로 계정 표시는 지금 저장된 값에서 읽는다.
+    const cur = rec ? await getCard(rec.id) : null;
+    if (rec && !cur) throw new Error('카드가 그사이 바뀌었어요. 목록에서 다시 열어 주세요.');
+    const owner = rec ? cur.owner : user?.id;
     await putCard({
       id: rec?.id ?? newId(),
       created: rec?.created ?? Date.now(),
-      name: $('ed-name').value.trim() || `내 카드 ${library.filter((c) => !c.builtin).length + (rec ? 0 : 1)}`,
+      name: $('ed-name').value.trim() || `내 카드 ${library.filter((c) => c.record).length + (rec ? 0 : 1)}`,
       ...target,
       content: {
         type: ed.type,
@@ -359,10 +643,13 @@ $('ed-save').addEventListener('click', async () => {
         sound: $('ed-sound').checked,
         lift: $('ed-lift').checked,
       },
+      ...(cur?.kibo ? { kibo: cur.kibo } : {}),
+      ...(owner ? { owner, rev: cur?.rev ?? 0, dirty: true } : {}),
     });
     busy = false;
     back();
     await refresh();
+    sync();
     toast(rating ? `저장했어요 · ${rating.text}` : '저장했어요', rating?.level === 'good' ? 2800 : 4500);
   } catch (e) {
     console.error(e);
@@ -374,6 +661,199 @@ $('ed-save').addEventListener('click', async () => {
   }
 });
 
+// ───────── 내 키보 넣기 ─────────
+// 「키보 읽기」 인식기의 표 → 줄마다 계정 전용 카드의 같은 종류 그림에 능력치를 얹은 카드 한 장. 규칙은 js/kibo.js.
+// 표는 붙여 넣거나, 인식기가 남긴 kibo-data.tsv 파일을 골라 넣는다(폰으로 옮길 때는 파일이 편하다).
+$('kibo-pick').addEventListener('click', () => $('kibo-file').click());
+$('kibo-file').addEventListener('change', async (e) => {
+  const file = e.target.files.item(0);
+  e.target.value = '';
+  if (!file) return;
+  try {
+    $('kibo-text').value = await file.text();
+    const { parseKiboTable } = await import('./kibo.js');
+    const n = parseKiboTable($('kibo-text').value).length;
+    toast(n ? `표 ${n}줄을 읽었어요. 「능력치 카드 만들기」를 누르세요` : '표를 읽지 못했어요. 「키보 읽기」가 남긴 kibo-data.tsv를 골라 주세요', 4000);
+  } catch (err) {
+    console.error(err);
+    toast('파일을 읽지 못했어요', 4000);
+  }
+});
+
+// 한 줄 → 카드 한 장. 같은 종류의 그림·모델은 한 번만 내려받는다.
+// keep: 계정에서 받아 다시 만들 때 서버 카드의 id·만든 때·revision을 그대로 쓴다
+async function makeKiboCard({ kibo, base }, files, onProgress, keep = null, redraw = null) {
+  const { drawKiboBack } = await import('./kibo.js');
+  const model = base.variants[0].contents[0];
+  if (!files.has(base.id)) {
+    files.set(base.id, (async () => {
+      const [imgRes, modelRes] = await Promise.all([fetch(base.image), fetch(model.src)]);
+      if (!imgRes.ok || !modelRes.ok) throw new Error(`${base.name} 카드 파일을 내려받지 못했어요.`);
+      const front = await imgRes.blob();
+      return { front, image: await createImageBitmap(front), model: await modelRes.blob() };
+    })());
+    files.get(base.id).catch(() => files.delete(base.id));
+  }
+  const src = await files.get(base.id);
+  // 앞면 = 같은 종류 카드 그림 그대로(AR 인식용), 뒷면 = 능력치 칸
+  const image = src.front;
+  const canvas = drawKiboBack(kibo, src.image.width, src.image.height, base.name);
+  const back = await new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('뒷면 그림을 만들지 못했어요.'))), 'image/png'));
+  const { compileTarget, importTarget, rateTarget } = await compileModule();
+  // 앞면이 종류 카드와 같으므로 그 인식 데이터를 그대로 쓴다(못 쓰면 새로 만든다)
+  let target = null;
+  if (base.pack) {
+    try { target = await importTarget(image, new Uint8Array(await packMind(base))); } catch { target = null; }
+  }
+  target ??= await compileTarget(image, onProgress);
+  onProgress(100);
+  const fileName = decodeURIComponent(model.src.split('/').pop());
+  // 새 틀로 다시 그리기: 이름·주인·판 번호·띄울 콘텐츠 설정은 그대로, 그림과 인식 데이터만 바꾼다(계정에 보낼 것 없음)
+  if (redraw) {
+    // 다시 그리는 사이 지워졌으면 되살리지 않고, 고친 이름·설정은 지금 값으로 둔다
+    await updateCard(redraw.id, (now) => now && { ...now, ...target, thumb: image, back, kibo: { ...now.kibo, aspect: canvas.height / canvas.width }, frame: KIBO_FRAME });
+    return rateTarget(target.points, target.features);
+  }
+  await putCard({
+    frame: KIBO_FRAME,
+    id: keep?.id ?? newId(),
+    created: keep?.createdAt ?? Date.now(),
+    name: keep?.name ?? kibo.name,
+    ...target,
+    thumb: image,                         // 띄우거나 인쇄할 그림이라 줄이지 않고 둔다
+    back,                                 // 뒷면(능력치 칸). 인쇄해 앞면 뒤에 붙인다
+    content: {
+      type: 'model',
+      blob: new File([src.model], fileName, { type: 'model/gltf-binary' }),
+      fileName, size: 1, autoRotate: true, sound: true, lift: false,
+    },
+    kibo: { ...kibo, aspect: canvas.height / canvas.width },
+    ...(keep ? { owner: keep.owner, rev: keep.revision, dirty: false }
+      : user?.id ? { owner: user.id, rev: 0, dirty: true } : {}),
+  });
+  return rateTarget(target.points, target.features);
+}
+
+$('kibo-make').addEventListener('click', async () => {
+  if (busy) return;
+  if (rebuilding) { toast('계정의 키보 카드를 만드는 중이에요. 끝난 뒤에 다시 눌러 주세요', 3500); return; }
+  const { parseKiboTable, planKiboCards } = await import('./kibo.js');
+  const rows = parseKiboTable($('kibo-text').value);
+  if (!rows.length) { toast('표를 읽지 못했어요. 「키보 읽기」에서 [표 복사]한 내용을 그대로 붙여 넣어 주세요', 4500); return; }
+  const made = library.map((c) => c.record?.kibo).filter(Boolean);
+  const { jobs, skipped } = planKiboCards(rows, library.filter((c) => c.pack), made);
+  const why = skipped.map((s) => `${s.name}(${s.reason})`).join(', ');
+  if (!jobs.length) { toast(`만들 카드가 없어요 · ${why}`, 5000); return; }
+  busy = true;
+  $('ed-save').disabled = true;
+  $('kibo-make').disabled = true;
+  $('kibo-pick').disabled = true;
+  const files = new Map();
+  const done = [];
+  const failed = [];
+  const weak = [];
+  let last = null;
+  try {
+    for (const [i, job] of jobs.entries()) {
+      const head = jobs.length > 1 ? `${i + 1}/${jobs.length} ${job.kibo.name} · ` : '';
+      const span = 100 / jobs.length;
+      setProgress(i * span, `${head}카드 그림을 만드는 중…`);
+      try {
+        const rating = await makeKiboCard(job, files,
+          (p) => setProgress(i * span + (p * span) / 100, `${head}이미지 분석 중… ${Math.round(p)}%`));
+        done.push(job.kibo.name);
+        last = rating;
+        if (rating.level !== 'good') weak.push(`${job.kibo.name}(${rating.level === 'low' ? '약함' : '보통'})`);
+      } catch (e) {
+        console.error(e);
+        if (e?.name === 'QuotaExceededError') { failed.push(`${job.kibo.name}(저장 공간 부족)`); break; }
+        failed.push(`${job.kibo.name}(${e?.message ?? '오류'})`);
+      }
+    }
+  } finally {
+    busy = false;
+    $('ed-save').disabled = false;
+    $('kibo-make').disabled = false;
+    $('kibo-pick').disabled = false;
+    $('ed-progress').hidden = true;
+  }
+  if (done.length) {
+    $('kibo-text').value = '';
+    back();
+    await refresh();
+    sync();
+  }
+  const parts = [done.length === 1 ? `「${done[0]}」 카드를 만들었어요 · ${last.text}` : `카드 ${done.length}장을 만들었어요`];
+  if (weak.length && done.length > 1) parts.push(`인식이 약할 수 있음: ${weak.join(', ')}`);
+  if (skipped.length) parts.push(`건너뜀: ${why}`);
+  if (failed.length) parts.push(`실패: ${failed.join(', ')}`);
+  toast(done.length ? parts.join(' · ') : `만들지 못했어요 · ${failed.join(', ')}`, parts.length > 1 || !done.length ? 6500 : 3500);
+});
+
+// ───────── 카드 묶음 가져오기 ─────────
+// AR 카드 공방의 zip(cards.json + PNG + .mind + 모델)을 카드 여러 장으로 저장한다. 읽는 규칙은 js/bundle.js.
+$('bundle-pick').addEventListener('click', () => $('bundle-files').click());
+$('bundle-files').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length || busy) return;
+  busy = true;
+  $('ed-save').disabled = true;
+  $('bundle-pick').disabled = true;
+  let saved = 0;
+  const notes = [];
+  try {
+    setProgress(0, '묶음을 읽는 중…');
+    const { readBundle } = await import('./bundle.js');
+    const { cards, skipped } = await readBundle(files);
+    notes.push(...skipped);
+    const have = new Set((await listCards()).map((c) => `${c.name}\n${c.content.fileName}`));
+    const { compileTarget, importTarget } = await compileModule();
+    const start = Date.now();
+    for (const [i, c] of cards.entries()) {
+      const step = (p) => setProgress(((i + p / 100) / cards.length) * 100, `${i + 1}/${cards.length} ${c.name}`);
+      step(0);
+      if (have.has(`${c.name}\n${c.contentName}`)) { notes.push(`${c.name}: 이미 있는 카드라 건너뜀`); continue; }
+      const content = new File([c.content], c.contentName, /\.glb$/i.test(c.contentName) ? { type: 'model/gltf-binary' } : {});
+      const type = contentTypeOf(content);
+      if (!type) { notes.push(`${c.name}: ${c.contentName}은 쓸 수 없는 파일`); continue; }
+      try {
+        const image = new Blob([c.target], { type: 'image/png' });
+        const target = (c.mind && await importTarget(image, c.mind)) || await compileTarget(image, step);
+        await putCard({
+          id: newId(),
+          created: start + i,                 // 묶음의 순서대로 목록에 놓인다
+          name: c.name,
+          ...target,
+          content: { type, blob: content, fileName: c.contentName, size: 1, autoRotate: true, sound: true, lift: false },
+          ...(user?.id ? { owner: user.id, rev: 0, dirty: true } : {}),
+        });
+        saved += 1;
+      } catch (err) {
+        console.error(err);
+        if (err?.name === 'QuotaExceededError') { notes.push(`${c.name}부터: 저장 공간이 부족해 멈춤`); break; }
+        notes.push(`${c.name}: ${err?.message ?? '저장하지 못함'}`);
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    notes.push(err?.message ?? '묶음을 읽지 못했어요.');
+  } finally {
+    busy = false;
+    $('ed-save').disabled = false;
+    $('bundle-pick').disabled = false;
+    $('ed-progress').hidden = true;
+  }
+  if (saved) {
+    back();
+    await refresh();
+    sync();
+  }
+  const more = notes.length > 2 ? ` 외 ${notes.length - 2}건` : '';
+  toast(`${saved ? `카드 ${saved}장을 가져왔어요.` : '가져온 카드가 없어요.'}${notes.length ? ` ${notes.slice(0, 2).join(' / ')}${more}` : ''}`, notes.length ? 7000 : 2800);
+});
+
 // ───────── 설정 ─────────
 $('open-settings').addEventListener('click', () => {
   segment($('set-tracking'), TRACKING_PRESETS, settings.tracking, (id, o) => {
@@ -382,6 +862,7 @@ $('open-settings').addEventListener('click', () => {
     saveSettings(settings);
   });
   $('set-tracking-hint').textContent = TRACKING_PRESETS[settings.tracking]?.hint ?? '';
+  segment($('set-stamp'), STAMP_OPTIONS, settings.stamp ?? 'on', (id) => { settings.stamp = id; saveSettings(settings); });
   segment($('set-camera'), CAMERA_OPTIONS, settings.camera, (id, o) => {
     settings.camera = id;
     $('set-camera-hint').textContent = o.hint;
@@ -399,7 +880,52 @@ let mode = 'photo';
 let recording = null;          // { rec, timer, started }
 let wakeLock = null;
 
+// 처음 만난 키보는 「새로 발견!」을 띄운다. 도감에 없는 카드(샘플·사진 카드)는 조용히 지나간다.
+let discoverTimer = 0;
+function discover(card) {
+  const before = dexEntries(packSpecies(), library, loadSeen()).seen;
+  const hit = markSeen(card, packSpecies());
+  if (!hit) return;
+  renderDex();
+  if (!hit.first) return;
+  const d = dexEntries(packSpecies(), library, loadSeen());
+  const box = $('ar-discover');
+  // 내 키보 카드가 있어 도감에 이미 올라 있던 종류는 「첫 스캔」, 처음 보는 종류는 「새로 발견」
+  box.querySelector('.discover-tag').textContent = d.seen > before ? '새로 발견!' : '첫 스캔!';
+  $('discover-name').textContent = hit.species.name;
+  $('discover-sub').textContent = `키보 도감 ${d.seen}/${d.total}`;
+  const no = d.entries.find((e) => e.card === hit.species)?.number;   // 도감 칸과 같은 번호
+  box.querySelector('.discover-tag').dataset.no = no != null ? `No.${String(no).padStart(2, '0')}` : '';
+  box.classList.remove('out');
+  box.hidden = false;
+  navigator.vibrate?.(40);
+  clearTimeout(discoverTimer);
+  discoverTimer = setTimeout(() => {
+    box.classList.add('out');
+    discoverTimer = setTimeout(() => { box.hidden = true; }, 350);
+  }, 2600);
+}
+
+// 사진·영상에 넣는 카드 정보 띠 (설정에서 끌 수 있음)
+let targetCard = null;
+const powerText = (k) => k?.power && `전투력 ${Number(String(k.power).replace(/\D/g, '')).toLocaleString('en-US')}`;
+function stampFor(card) {
+  if (!card || settings.stamp === 'off') return null;
+  const sp = speciesOf(card, packSpecies());
+  const no = sp?.number != null ? `No.${String(sp.number).padStart(2, '0')} ` : '';
+  const k = card.record?.kibo;
+  if (k) {
+    return { tag: `${no}${sp?.name ?? '키보'} · ${starText(kiboStars(k))}`, title: k.name,
+      sub: [k.level && `Lv.${k.level}`, powerText(k)].filter(Boolean).join(' · ') };
+  }
+  if (sp) return { tag: `${no}키보 도감`, title: card.name, sub: APP.name };
+  return { tag: APP.name, title: card.name };
+}
+const currentStamp = () => stampFor(targetCard);
+
 function setTarget(card) {
+  targetCard = card;
+  if (card) discover(card);
   $('scan').classList.toggle('off', !!card);
   $('ar-pill').hidden = !card || !!recording;
   if (card) $('ar-pill').textContent = card.name;
@@ -419,6 +945,16 @@ async function startAR() {
   if (session) navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
 }
 
+// 스캔할 카드. 내 키보 카드(5판부터)는 앞면이 같은 종류 카드와 같으므로, 그런 종류 카드는 빼서
+// 비추면 능력치가 붙은 내 카드로 잡히게 한다. 같은 종류 내 키보 카드끼리는 AR에서 가리지 못한다(뒷면으로 가린다).
+function scanCards() {
+  const packs = library.filter((c) => c.pack);
+  const covered = new Set(library
+    .filter((c) => c.record?.kibo && (c.record.frame ?? 1) >= KIBO_FRAME)
+    .map((c) => findSpecies(c.record.kibo.name, packs)?.id).filter(Boolean));
+  return library.filter((c) => !covered.has(c.id));
+}
+
 // 세션 띄우기 (처음 시작 + 카메라 방향이 바뀌어 다시 띄울 때 공용)
 let launching = false;
 async function launchSession() {
@@ -429,7 +965,7 @@ async function launchSession() {
     const { startSession } = await arModule;
     const started = await startSession({
       container: $('container'),
-      entries: library.map((card) => ({ card, contents: activeVariant(card, settings).contents })),
+      entries: scanCards().map((card) => ({ card, contents: activeVariant(card, settings).contents })),
       tracking: trackingFor(settings.tracking),
       camera: cameraFor(settings.camera),
       onTarget: setTarget,
@@ -472,6 +1008,7 @@ function exitAR() {
   wakeLock?.release().catch(() => {});
   wakeLock = null;
   leaveImmersive();
+  $('ar-discover').hidden = true;
   arView.hidden = true;
   document.body.classList.remove('in-ar');
 }
@@ -528,7 +1065,7 @@ async function takePhoto() {
   try {
     // 화면은 누른 순간 바로 찍히고(동기), 파일로 만드는 데만 시간이 걸린다.
     // 그래서 반응(번쩍임·진동)은 기다리지 않고 먼저 준다.
-    const pending = captureFrame(session.container, session.renderNow);
+    const pending = captureFrame(session.container, session.renderNow, currentStamp());
     navigator.vibrate?.(12);                       // 소리 대신 짧은 진동 (안드로이드)
     $('flash').classList.add('on');
     requestAnimationFrame(() => requestAnimationFrame(() => $('flash').classList.remove('on')));
@@ -546,7 +1083,7 @@ async function takePhoto() {
 function beginRecording() {
   let rec;
   try {
-    rec = startRecording(session.container, session.media);
+    rec = startRecording(session.container, session.media, currentStamp);
   } catch (e) {
     console.error(e);
     toast(e.message);

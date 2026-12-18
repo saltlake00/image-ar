@@ -4,11 +4,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadLibrary, activeVariant } from './cards.js';
+import { loadPack } from './pack.js';
 import { loadSettings } from './store.js';
 import { createContent } from './content.js';
 
 const settings = loadSettings();
-const library = await loadLibrary();
+// 계정 전용 카드도 미리 볼 수 있게 로그인 상태를 묻는다 (서버가 없는 GitHub Pages에서는 묻지 않는다)
+let me = null;
+if (!location.hostname.endsWith('.github.io')) {
+  try { me = (await (await fetch('api/me', { headers: { Accept: 'application/json' } })).json()).user ?? null; } catch { /* 서버 없음 */ }
+}
+const library = await loadLibrary(await loadPack(me));
 const wanted = new URLSearchParams(location.search).get('card');
 let current = library.find((c) => c.id === wanted) ?? library.at(0);
 

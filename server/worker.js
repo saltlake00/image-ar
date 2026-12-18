@@ -1,4 +1,4 @@
-// 요청 진입점. /api/* 와 /auth/* 만 여기로 온다(wrangler.jsonc의 run_worker_first).
+// 요청 진입점. /api/*, /auth/*, /private/* 만 여기로 온다(wrangler.jsonc의 run_worker_first).
 // 그 밖의 주소는 맞는 정적 파일이 있으면 이 코드를 거치지 않고, 없을 때만 여기로 와서 404가 된다.
 import { json, text } from './http.js';
 import { startLogin, finishLogin, logout, currentUser } from './auth.js';
@@ -22,6 +22,18 @@ async function route(request, env) {
     if (card && m === 'PUT') return putCard(request, env, user, card[1]);
     if (card && m === 'DELETE') return deleteCard(request, env, user, card[1]);
     return json({ error: 'not-found' }, 404);
+  }
+  // 계정 전용 카드 파일. 로그인했고 users.pack = 1 인 계정에만 내준다.
+  // 이 경로가 run_worker_first에서 빠지면 누구나 받을 수 있게 되므로 test/run.mjs가 401·403을 확인한다.
+  if (pathname.startsWith('/private/') && (m === 'GET' || m === 'HEAD')) {
+    const user = await currentUser(request, env);
+    if (!user) return text('login', 401);
+    if (!user.pack) return text('forbidden', 403);
+    const res = await env.ASSETS.fetch(request);
+    const headers = new Headers(res.headers);
+    // no-cache: 브라우저가 저장은 하되 쓸 때마다 서버에 확인받는다. max-age를 주면 로그아웃한 뒤에도 그 기기의 캐시에서 파일이 나온다.
+    headers.set('Cache-Control', 'private, no-cache');
+    return new Response(res.body, { status: res.status, headers });
   }
   return text('not found', 404);
 }

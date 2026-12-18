@@ -26,11 +26,19 @@ export function userContents(content, src) {
   return [{ type: 'image', src, size, position: [0, 0, z] }];
 }
 
+// 내 키보 카드(js/kibo.js)는 「3D + 능력치」(모델 위에 능력치 패널)를 먼저 보여 주고, 「3D 모델」만 고를 수도 있다
+export function userVariants(r, src) {
+  const plain = { id: 'default', label: typeLabel(r.content.type), contents: userContents(r.content, src) };
+  if (!r.kibo) return [plain];
+  const panel = { type: 'kiboPanel', kibo: r.kibo, aspect: r.kibo.aspect, size: 1 };
+  return [{ id: 'kibo-panel', label: '3D + 능력치', contents: [...plain.contents, panel] }, plain];
+}
+
 /**
  * @returns {Promise<Array<{ id, name, builtin, image, rotation, target?, record?,
  *                           variants: Array<{ id, label, contents }> }>>}
  */
-export async function loadLibrary() {
+export async function loadLibrary(pack = []) {
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
 
@@ -45,6 +53,8 @@ export async function loadLibrary() {
       .map((v) => ({ ...v, label: v.label ?? typeLabel(v.contents.at(0)?.type) })),
   }));
 
+  out.push(...pack);        // 계정 전용 카드 (js/pack.js)
+
   let records = [];
   try {
     records = await listCards();
@@ -57,13 +67,10 @@ export async function loadLibrary() {
       name: r.name,
       builtin: false,
       image: blobUrl(r.thumb),
+      back: r.back ? blobUrl(r.back) : null,       // 내 키보 카드 뒷면(능력치 칸)
       rotation: 0,
       record: r,
-      variants: [{
-        id: 'default',
-        label: typeLabel(r.content.type),
-        contents: userContents(r.content, blobUrl(r.content.blob)),
-      }],
+      variants: userVariants(r, blobUrl(r.content.blob)),
     });
   }
   return out;
