@@ -12,7 +12,7 @@ const data = () => ({ catalog: [{ id: 500220, name: '네뷸라 이온' }], image
 test('standalone build keeps Korean data and contains the renderer', () => {
   const original = data(); const html = buildHTML({ data: original });
   assert.deepEqual(extractData(html), original);
-  assert.match(html, /class CardRenderer/); assert.match(html, /class CardEffects/);
+  assert.match(html, /class CardRenderer/); assert.match(html, /class CardEffects/); assert.match(html, /function buildARPack/);
   assert.ok(!html.includes('__CARD_DATA__')); assert.ok(!html.includes('/*__APP__*/'));
 });
 
@@ -52,4 +52,46 @@ test('local server serves only the generator and binds to loopback', async (t) =
     assert.equal((await fetch(url+route)).status, 404, route);
   }
   assert.equal((await fetch(url, { method: 'POST', body: 'no write' })).status, 405);
+});
+
+test('AR 묶음: 모델 목록·모델 파일을 내주고 묶음 폴더에만 정해진 파일을 쓴다', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-ar-arpack-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const modelsDir = path.join(dir, 'models-repo'), packDir = path.join(dir, '묶음');
+  fs.mkdirSync(path.join(modelsDir, 'models'), { recursive: true });
+  fs.writeFileSync(path.join(modelsDir, 'catalog.json'), JSON.stringify([{ name: '네뷸라 이온', id: 500220, number: 6, file: 'models/06_네뷸라 이온_대기.glb', sha256: 'x' }]));
+  fs.writeFileSync(path.join(modelsDir, 'models', '06_네뷸라 이온_대기.glb'), 'glb');
+  const { server, url } = await startServer({ data: data(), port: 0, modelsDir, packDir });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  assert.deepEqual(await (await fetch(url + '/models/catalog.json')).json(), [{ name: '네뷸라 이온', id: 500220, number: 6, file: 'models/06_네뷸라 이온_대기.glb' }]);
+  assert.equal(await (await fetch(url + '/models/' + encodeURIComponent('06_네뷸라 이온_대기.glb'))).text(), 'glb');
+  assert.equal((await fetch(url + '/models/' + encodeURIComponent('../catalog.json'))).status, 404);
+  const put = (name, headers = { 'X-Card-Generator': '1' }) => fetch(url + '/ar-pack/' + encodeURIComponent(name), { method: 'PUT', body: 'png', headers });
+  assert.equal((await put('06_네뷸라 이온.png')).status, 204);
+  assert.equal(fs.readFileSync(path.join(packDir, '06_네뷸라 이온.png'), 'utf8'), 'png');
+  assert.equal((await put('06.png', {})).status, 403, '머리말 없는 요청');
+  for (const bad of ['../x.png', '.dev.vars', 'x.js', 'a\\b.png']) assert.equal((await put(bad)).status, 403, bad);
+});
+
+test('cards:pack은 빠진 파일이 있으면 멈추고, 반영할 때 옛 파일을 백업한다', async (t) => {
+  const { applyPack, checkPack } = await import('../tools/card-generator/pack.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-ar-applypack-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const packDir = path.join(dir, 'pack'), privateDir = path.join(dir, 'private'), modelsDir = path.join(dir, 'models-repo');
+  fs.mkdirSync(packDir); fs.mkdirSync(privateDir); fs.mkdirSync(path.join(modelsDir, 'models'), { recursive: true });
+  const card = { name: '배추닭', number: 7, target: '07_배추닭.png', mind: '07_배추닭.mind', model: 'models/07_배추닭_대기.glb' };
+  fs.writeFileSync(path.join(packDir, 'cards.json'), JSON.stringify({ version: 1, size: [700, 1073], cards: [card] }));
+  fs.writeFileSync(path.join(packDir, '07_배추닭.png'), 'new');
+  assert.match(checkPack({ packDir, privateDir, modelsDir }).problems.join(), /07_배추닭\.mind/);
+  assert.throws(() => applyPack({ packDir, privateDir, modelsDir }), /반영하지 않았습니다/);
+  fs.writeFileSync(path.join(packDir, '07_배추닭.mind'), 'mind');
+  fs.writeFileSync(path.join(modelsDir, 'models', '07_배추닭_대기.glb'), 'glb');
+  fs.writeFileSync(path.join(privateDir, '07_배추닭.png'), 'old');
+  fs.writeFileSync(path.join(privateDir, '07_배추닭.card.json'), '{}');
+  const r = applyPack({ packDir, privateDir, modelsDir, now: new Date('2026-12-13T00:00:00Z') });
+  assert.equal(r.cards, 1); assert.equal(r.models, 1); assert.equal(r.backedUp, 2);
+  assert.equal(fs.readFileSync(path.join(privateDir, '07_배추닭.png'), 'utf8'), 'new');
+  assert.equal(fs.readFileSync(path.join(r.backup, '07_배추닭.png'), 'utf8'), 'old');
+  assert.ok(fs.existsSync(path.join(privateDir, '07_배추닭_대기.glb')));
+  assert.ok(!fs.existsSync(path.join(privateDir, '07_배추닭.card.json')));
 });
