@@ -1,0 +1,27 @@
+name: CI
+
+# 서버 시험(test/run.mjs): 가짜 구글 + wrangler dev(로컬 D1)를 띄워 HTTP로 확인한다.
+# 클라우드플레어 계정·비밀값 없이 로컬로만 돈다.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 서버 시험
+        run: npm test
